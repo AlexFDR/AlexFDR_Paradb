@@ -19,8 +19,8 @@
     <link rel="preconnect" href="https://paracommsdb.fencil.xyz" />
     <link rel="preconnect" href="https://thunderstore.io" />
     <link rel="stylesheet" href="assets/vendor/bootstrap.min.css?v=5" />
-    <link rel="stylesheet" href="styles.css?v=6" />
-    <script src="app.js?v=6" defer></script>
+    <link rel="stylesheet" href="styles.css?v=8" />
+    <script src="app.js?v=8" defer></script>
   </head>
   <body>
     <main class="shell container-fluid px-3 px-sm-4">
@@ -49,8 +49,10 @@
           <label id="search-label" class="search-label form-label small" for="search">Find a song or artist</label>
           <input id="search" class="form-control" type="search" placeholder="Search the galleryâ€¦" autocomplete="off" />
           <p id="count" class="count small" aria-live="polite">Loading chartsâ€¦</p>
-          <button id="refresh-data-button" class="btn btn-outline-light refresh-data-button" type="button" hidden>Refresh data</button>
-          <button id="how-button" class="info-button btn" type="button" aria-haspopup="dialog" aria-controls="info-dialog">How does it work?</button>
+          <div class="toolbar-actions">
+            <button id="refresh-data-button" class="btn btn-outline-light refresh-data-button" type="button" hidden>Refresh data</button>
+            <button id="how-button" class="info-button btn" type="button" aria-haspopup="dialog" aria-controls="info-dialog">How does it work?</button>
+          </div>
         </div>
       </header>
       <section id="videos-page" class="page-section" aria-label="Videos">
@@ -65,9 +67,9 @@
         <section id="mods-gallery" class="gallery row row-cols-1 row-cols-sm-2 row-cols-xl-3 g-3 g-md-4 pb-3" aria-label="AlexFDR Thunderstore mods"></section>
         <section id="mods-status" class="status small" aria-live="polite"></section>
       </section>
-      <footer class="d-flex flex-column flex-md-row justify-content-between gap-2 py-3 small">
-        <span>Chart data from <a href="https://paradb.net" target="_blank" rel="noreferrer">ParaDB</a></span>
-        <span>Mod listings from <a href="https://thunderstore.io/c/paradiddle/" target="_blank" rel="noreferrer">Thunderstore</a> Â· Videos load on request</span>
+            <footer class="d-flex flex-column flex-md-row justify-content-between gap-2 py-3 small">
+        <span>Chart data from <a href="https://paradb.net" target="_blank" rel="noreferrer">ParaDB</a> and <a href="https://paracommsdb.fencil.xyz/u/AlexFDR/" target="_blank" rel="noreferrer">ParaCommsDB</a></span>
+        <span>Mod listings from <a href="https://thunderstore.io/c/paradiddle/" target="_blank" rel="noreferrer">Thunderstore</a></span>
       </footer>
     </main>
     <dialog id="info-dialog" class="info-dialog" aria-labelledby="dialog-title">

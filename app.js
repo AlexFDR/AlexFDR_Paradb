@@ -24,8 +24,11 @@ let charts = [];
 let mods = [];
 let kits = [];
 let activePage = 'videos';
+let refreshInFlight = false;
 const REFRESH_COMMAND = 'runupdateloop()';
-const REFRESH_WORKFLOW_URL = 'https://github.com/AlexFDR/AlexFDR_Paradb/actions/workflows/pages.yml';
+const REFRESH_REPO = 'AlexFDR/AlexFDR_Paradb';
+const REFRESH_WORKFLOW = 'pages.yml';
+const REFRESH_TOKEN_KEY = 'alexfdr_refresh_token';
 
 const IMAGE_HOSTS = new Set(['i.ytimg.com', 'paradb.net', 'paracommsdb.fencil.xyz', 'thunderstore.io']);
 
@@ -540,17 +543,93 @@ function syncRefreshButton() {
   refreshDataButton.hidden = !isRefreshCommand(search.value);
 }
 
+function activeStatusEl() {
+  return activePage === 'mods' ? modsStatus : activePage === 'kits' ? kitsStatus : statusEl;
+}
+
+async function triggerRefresh() {
+  if (!refreshDataButton || refreshInFlight) return;
+  const statusTarget = activeStatusEl();
+  const existing = localStorage.getItem(REFRESH_TOKEN_KEY) || '';
+  const token = existing || window.prompt(
+    'Enter a GitHub token with Actions: write permission for AlexFDR/AlexFDR_Paradb to trigger a refresh. It is stored only in this browser (localStorage).',
+    ''
+  );
+  if (token === null) return;
+  const trimmed = token.trim();
+  if (!trimmed) {
+    statusTarget.className = 'status error';
+    statusTarget.textContent = 'Refresh cancelled: no token provided.';
+    return;
+  }
+  localStorage.setItem(REFRESH_TOKEN_KEY, trimmed);
+  refreshInFlight = true;
+  refreshDataButton.hidden = false;
+  refreshDataButton.disabled = true;
+  refreshDataButton.textContent = 'Refreshing...';
+  statusTarget.className = 'status';
+  statusTarget.textContent = 'Triggering data refresh...';
+  try {
+    const response = await fetch(`https://api.github.com/repos/${REFRESH_REPO}/actions/workflows/${REFRESH_WORKFLOW}/dispatches`, {
+      method: 'POST',
+      headers: {
+        'Accept': 'application/vnd.github+json',
+        'Authorization': `Bearer ${trimmed}`,
+        'X-GitHub-Api-Version': '2022-11-28',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ ref: 'main' }),
+    });
+    if (response.status === 204) {
+      statusTarget.className = 'status';
+      statusTarget.textContent = 'Refresh triggered. GitHub Actions is updating data; reload in a minute or two.';
+      return;
+    }
+    let detail = '';
+    try {
+      const payload = await response.json();
+      detail = payload && payload.message ? ` (${payload.message})` : '';
+    } catch {}
+    if (response.status === 401 || response.status === 403) {
+      localStorage.removeItem(REFRESH_TOKEN_KEY);
+    }
+    statusTarget.className = 'status error';
+    statusTarget.textContent = `Could not trigger refresh: HTTP ${response.status}${detail}. Check that the token has Actions workflow permission.`;
+  } catch (error) {
+    statusTarget.className = 'status error';
+    statusTarget.textContent = 'Could not trigger refresh due to a network/browser error.';
+    console.error(error);
+  } finally {
+    refreshInFlight = false;
+    refreshDataButton.disabled = false;
+    refreshDataButton.textContent = 'Refresh data';
+  }
+}
+
 if (window.location.hash === '#mods') selectPage('mods');
 if (window.location.hash === '#kits') selectPage('kits');
 search.addEventListener('input', () => {
+  const refreshMode = isRefreshCommand(search.value);
   syncRefreshButton();
+  if (refreshMode) {
+    const label = activePage === 'mods' ? 'mods' : activePage === 'kits' ? 'kits' : 'charts';
+    const total = activePage === 'mods' ? mods.length : activePage === 'kits' ? kits.length : charts.length;
+    count.textContent = `${total} ${total === 1 ? label.slice(0, -1) : label}`;
+    statusEl.className = 'status';
+    statusEl.textContent = 'Refresh command detected. Click “Refresh data” (or press Enter) to trigger a GitHub Actions data refresh.';
+    return;
+  }
   if (activePage === 'mods') renderMods();
   else if (activePage === 'kits') renderKits();
   else renderVideos();
 });
-refreshDataButton?.addEventListener('click', () => {
-  window.open(REFRESH_WORKFLOW_URL, '_blank', 'noopener,noreferrer');
+search.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter' && isRefreshCommand(search.value)) {
+    event.preventDefault();
+    triggerRefresh();
+  }
 });
+refreshDataButton?.addEventListener('click', () => { triggerRefresh(); });
 syncRefreshButton();
 howButton.addEventListener('click', () => infoDialog.showModal());
 if (window.location.hash === '#how') {
