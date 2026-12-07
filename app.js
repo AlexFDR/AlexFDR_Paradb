@@ -615,8 +615,9 @@ search.addEventListener('input', () => {
     const label = activePage === 'mods' ? 'mods' : activePage === 'kits' ? 'kits' : 'charts';
     const total = activePage === 'mods' ? mods.length : activePage === 'kits' ? kits.length : charts.length;
     count.textContent = `${total} ${total === 1 ? label.slice(0, -1) : label}`;
-    statusEl.className = 'status';
-    statusEl.textContent = 'Refresh command detected. Click “Refresh data” (or press Enter) to trigger a GitHub Actions data refresh.';
+    const statusTarget = activeStatusEl();
+    statusTarget.className = 'status';
+    statusTarget.textContent = 'Refresh command detected. Click “Refresh data” (or press Enter) to trigger a GitHub Actions data refresh.';
     return;
   }
   if (activePage === 'mods') renderMods();
