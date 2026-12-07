@@ -30,7 +30,6 @@ MODS_OUT = DATA_DIR / "mods.json"
 KITS_OUT = DATA_DIR / "kits.json"
 COVERS_DIR = DATA_DIR / "covers"
 THUNDERSTORE_API = "https://thunderstore.io/c/paradiddle/api/v1/package/"
-PRICES = DATA_DIR / "pricing.json"
 URL_RE = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
 
 COMMS_BASE = "https://paracommsdb.fencil.xyz"
@@ -65,6 +64,9 @@ class Links(HTMLParser):
 
 
 def youtube_id(value):
+    value = html.unescape(str(value or "")).strip()
+    if not value:
+        return None
     match = re.match(r"^https?://(?:www\.)?youtu\.be/([\w-]+)", value, re.I)
     if match:
         return match.group(1)
@@ -86,32 +88,75 @@ def strip_html(value):
 
 def parse_date(value):
     value = (value or "").strip()
+    if not value:
+        return None
     try:
         return datetime.strptime(value, "%d %b %Y").date().isoformat()
+    except ValueError:
+        pass
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00")).date().isoformat()
     except ValueError:
         return value
 
 
-def load_price_catalog():
-    catalog = json.loads(PRICES.read_text(encoding="utf-8"))
-    by_key = {}
-    by_title = {}
-    for song in catalog.get("songs", []):
-        key = f"{normalize(song.get('title'))}|{normalize(song.get('artist'))}"
-        by_key[key] = song
-        by_title.setdefault(normalize(song.get("title")), []).append(song)
-    return by_key, by_title
+def is_alexfdr_chart(item):
+    owner = normalize(item.get("uploader") or item.get("owner") or item.get("creator"))
+    return owner == normalize(COMMS_USER) or normalize(COMMS_USER) in owner
 
 
-def find_price_entry(chart, by_key, by_title):
-    title_key = normalize(chart.get("title"))
-    artist_key = normalize(chart.get("artist"))
-    entry = by_key.get(f"{title_key}|{artist_key}")
-    if entry:
-        return entry
-    # A few local files omit the artist. Only use the title fallback when it is unique.
-    matches = by_title.get(title_key, [])
-    return matches[0] if len(matches) == 1 else None
+def price_entry_from_comms(chart):
+    """Build estimate input from ParaCommsDB API chartingTime/difficulties.
+
+    The API guarantees chartingTime[i] corresponds to difficulties[i].
+    """
+    difficulties = chart.get("difficulties") or []
+    times = chart.get("chartingTime") or []
+    pairs = []
+    for index, difficulty in enumerate(difficulties):
+        seconds = times[index] if index < len(times) else None
+        if seconds is None or seconds == "":
+            continue
+        try:
+            seconds = float(seconds)
+        except (TypeError, ValueError):
+            continue
+        if seconds < 0:
+            continue
+        pairs.append((str(difficulty), seconds))
+    if not pairs:
+        return None
+
+    def rank(item):
+        name, _seconds = item
+        return (DIFFICULTY_RANK.get(name.strip().casefold(), 0), name.strip().casefold() == "expert")
+
+    expert = None
+    for name, seconds in pairs:
+        if name.strip().casefold() == "expert":
+            expert = (name, seconds)
+            break
+    if expert is None:
+        expert = max(pairs, key=rank)
+
+    other = [name for name, _seconds in pairs if name != expert[0] or _seconds != expert[1] or pairs.count(expert) > 1]
+    # Keep "other difficulties" as the non-selected difficulty labels.
+    other = []
+    selected_used = False
+    for name, seconds in pairs:
+        if not selected_used and name == expert[0] and seconds == expert[1]:
+            selected_used = True
+            continue
+        other.append(name)
+
+    return {
+        "title": chart.get("title", ""),
+        "artist": chart.get("artist", ""),
+        "album": chart.get("album", "") or "",
+        "expertMappingTimeSeconds": expert[1],
+        "selectedDifficulty": expert[0],
+        "otherDifficulties": sorted(other),
+    }
 
 
 def estimate_price(entry, album_song_count):
@@ -201,7 +246,11 @@ def optimize_cover(body, ext):
 
 
 def cache_cover(url):
-    """Store a cover locally once and return its site-relative URL."""
+    """Store a cover/image locally once and return its site-relative URL.
+
+    Cache-first by default to avoid remote load. Existing cached file is always reused.
+    Set REFRESH_REMOTE=1 only when a forced refresh is explicitly desired.
+    """
     if not url or not str(url).startswith("https://"):
         return None
     url = str(url)
@@ -210,6 +259,10 @@ def cache_cover(url):
         cached = COVERS_DIR / f"{digest}{ext}"
         if cached.is_file() and cached.stat().st_size:
             return f"data/covers/{cached.name}"
+    # Avoid repeated failed remote image requests.
+    stale = cache_read("images-miss", digest, allow_stale=not REFRESH_REMOTE)
+    if stale and not REFRESH_REMOTE:
+        return None
     try:
         request = Request(
             url,
@@ -223,6 +276,7 @@ def cache_cover(url):
             body = response.read()
     except (HTTPError, URLError, TimeoutError, OSError) as error:
         print(f"Warning: could not cache cover {url}: {error}")
+        cache_write("images-miss", digest, {"url": url, "error": str(error)})
         return None
     if not body:
         return None
@@ -234,11 +288,34 @@ def cache_cover(url):
     return f"data/covers/{path.name}"
 
 
+def fetch_json(url, timeout=45):
+    request = Request(url, headers={"User-Agent": "AlexFDRParaDBGallery/1.0", "Accept": "application/json"})
+    with urlopen(request, timeout=timeout) as response:
+        body = response.read()
+        if response.headers.get("Content-Encoding", "").lower() == "gzip":
+            body = gzip.decompress(body)
+        return json.loads(body.decode("utf-8"))
+
+
 def get_page(offset):
     query = urlencode({"query": "", "limit": LIMIT, "offset": offset})
-    request = Request(f"{API}?{query}", headers={"User-Agent": "AlexFDRParaDBGallery/1.0"})
-    with urlopen(request, timeout=45) as response:
-        return json.load(response)
+    url = f"{API}?{query}"
+    key = f"maps-{offset}-{LIMIT}"
+    if not REFRESH_REMOTE:
+        cached = cache_read("paradb", key)
+        if cached is not None:
+            return cached
+    try:
+        payload = fetch_json(url)
+    except (HTTPError, URLError, TimeoutError, OSError, json.JSONDecodeError) as error:
+        cached = cache_read("paradb", key)
+        if cached is not None:
+            print(f"Warning: using cached ParaDB page {offset}: {error}")
+            return cached
+        raise
+    cache_write("paradb", key, payload)
+    time.sleep(0.1)
+    return payload
 
 
 def fetch_html(url):
@@ -259,13 +336,15 @@ def cache_path(kind, key):
     return COMMS_CACHE / kind / f"{key}.json"
 
 
-def cache_read(kind, key):
+def cache_read(kind, key, allow_stale=False):
     path = cache_path(kind, key)
     if not path.exists():
         return None
     try:
         envelope = json.loads(path.read_text(encoding="utf-8"))
-        if time.time() - float(envelope.get("fetchedAt", 0)) > CACHE_TTL:
+        # Cache-first by default: reuse cached data to avoid remote load.
+        # REFRESH_REMOTE=1 forces live fetches, but callers can still fall back to stale cache on errors.
+        if REFRESH_REMOTE and not allow_stale:
             return None
         return envelope.get("data")
     except (OSError, TypeError, ValueError, json.JSONDecodeError):
@@ -280,13 +359,17 @@ def cache_write(kind, key, data):
 
 
 def fetch_with_cache_fallback(url, kind, key):
-    """Prefer live data; use the local cache only when the site is unavailable."""
+    """Cache-first when REFRESH_REMOTE is not set; otherwise live with cache fallback."""
+    if not REFRESH_REMOTE:
+        cached = cache_read(kind, key)
+        if cached is not None:
+            return cached
     try:
         markup = fetch_html(url)
     except (HTTPError, URLError, TimeoutError, OSError) as error:
-        cached = cache_read(kind, key)
+        cached = cache_read(kind, key, allow_stale=True)
         if cached is not None:
-            print(f"Warning: using cached {kind}/{key} because the site is unavailable: {error}")
+            print(f"Warning: using cached {kind}/{key}: {error}")
             return cached
         raise
     cache_write(kind, key, markup)
@@ -301,98 +384,108 @@ def split_comms_title(value):
     return "", text
 
 
-def comms_chart_list():
+def comms_api_charts():
+    """Fetch all AlexFDR chart records from the ParaCommsDB public API.
+
+    Uses a local cache aggressively to avoid API load. Set REFRESH_REMOTE=1 to
+    refresh the cache from the live API.
+    """
     charts = []
-    seen = set()
-    for page in range(1, 31):
-        try:
-            markup = fetch_with_cache_fallback(
-                f"{COMMS_BASE}/u/{COMMS_USER}/?page={page}",
-                "lists",
-                f"charts-{page}",
-            )
-        except (HTTPError, URLError, TimeoutError, OSError) as error:
-            print(f"Warning: ParaCommsDB chart list page {page} unavailable: {error}")
-            break
-        found = 0
-        for href, chart_id, raw_title in COMMS_CHART_LINK_RE.findall(markup):
-            if chart_id in seen:
-                continue
-            seen.add(chart_id)
-            found += 1
-            artist, title = split_comms_title(raw_title)
-            charts.append({
-                "id": chart_id,
-                "artist": artist,
-                "title": title,
-                "chartUrl": urljoin(COMMS_BASE, href),
-            })
-        if not found:
+    page = 1
+    pages = 1
+    while page <= pages:
+        key = f"api-q-{normalize(COMMS_USER)}-p{page}"
+        cached = None if REFRESH_REMOTE else cache_read("comms-api", key)
+        if cached is None:
+            query = urlencode({"q": COMMS_USER, "page": page})
+            url = f"{COMMS_API}?{query}"
+            try:
+                payload = fetch_json(url)
+            except (HTTPError, URLError, TimeoutError, OSError, json.JSONDecodeError) as error:
+                cached = cache_read("comms-api", key, allow_stale=True)
+                if cached is None:
+                    raise
+                print(f"Warning: using cached ParaCommsDB API page {page}: {error}")
+                payload = cached
+            else:
+                cache_write("comms-api", key, payload)
+                time.sleep(0.1)
+        else:
+            payload = cached
+        results = payload.get("results") or []
+        charts.extend(results)
+        pages = int(payload.get("pages") or page)
+        page += 1
+        if not results:
             break
     return charts
 
 
-def comms_chart_detail(chart):
-    chart_id = chart["id"]
+def comms_chart_list():
+    """Return chart metadata from the ParaCommsDB API."""
+    charts = []
+    seen = set()
     try:
-        markup = fetch_html(chart["chartUrl"])
-    except (HTTPError, URLError, TimeoutError, OSError) as error:
-        cached = cache_read("charts", chart_id)
-        if cached is not None:
-            print(f"Warning: using cached chart {chart_id} because the site is unavailable: {error}")
-            return cached
-        raise
-    video_id = None
-    match = COMMS_VIDEO_RE.search(markup)
-    if match:
-        video_id = match.group(1)
-
-    video_url = None
-    if not video_id:
-        parser = Links()
-        parser.feed(markup)
-        candidates = parser.urls + URL_RE.findall(markup)
-        for candidate in candidates:
-            candidate = html.unescape(candidate).rstrip(".,);]")
-            found = youtube_id(candidate)
-            if found:
-                video_id = found
-                video_url = candidate
-                break
-
-    if video_url is None and video_id:
-        video_url = f"https://www.youtube.com/watch?v={video_id}"
-
-    album_match = COMMS_ALBUM_RE.search(markup)
-    date_match = COMMS_DATE_RE.search(markup)
-    image_match = COMMS_OG_IMAGE_RE.search(markup)
-    kind_match = COMMS_KIND_RE.search(markup)
-    kind = {"commission": "Commission", "personal": "Personal Project"}.get(
-        (kind_match.group(1) if kind_match else "").casefold(), ""
-    )
-    data = {
-        "videoId": video_id,
-        "videoUrl": video_url,
-        "album": html.unescape(album_match.group(1)).strip() if album_match else "",
-        "submissionDate": parse_date(date_match.group(1)) if date_match else None,
-        "coverUrl": html.unescape(image_match.group(1)) if image_match else None,
-        "difficulties": sorted(set(item.strip() for item in COMMS_DIFF_RE.findall(markup) if item.strip())),
-        "kind": kind,
-    }
-    cache_write("charts", chart_id, data)
-    return data
+        items = comms_api_charts()
+    except (HTTPError, URLError, TimeoutError, OSError, json.JSONDecodeError) as error:
+        print(f"Warning: ParaCommsDB API unavailable: {error}")
+        return []
+    for item in items:
+        if not is_alexfdr_chart(item):
+            continue
+        chart_id = str(item.get("id") or "")
+        if not chart_id or chart_id in seen:
+            continue
+        seen.add(chart_id)
+        video_url = str(item.get("video_url") or "").strip()
+        video_id = youtube_id(video_url)
+        charts.append({
+            "id": chart_id,
+            "title": item.get("title") or "",
+            "artist": item.get("artist") or "",
+            "album": item.get("album") or "",
+            "chartUrl": item.get("page_url") or f"{COMMS_BASE}/chart/{quote(chart_id, safe='')}/",
+            "coverUrl": item.get("cover_url") or None,
+            "videoUrl": video_url or (f"https://www.youtube.com/watch?v={video_id}" if video_id else None),
+            "videoId": video_id,
+            "submissionDate": parse_date(item.get("created") or item.get("updated")),
+            "difficulties": item.get("difficulties") or [],
+            "chartingTime": item.get("chartingTime") or [],
+            "isPack": bool(item.get("is_pack")),
+            "tag": item.get("tag") or "",
+        })
+    return charts
 
 
-def get_comms_charts(listings, charts_by_id, seen_songs, seen_videos, by_key, by_title):
+def comms_price_index(charts):
+    """Map normalized song key -> best available ParaCommsDB price entry."""
+    index = {}
+    for chart in charts:
+        if not is_alexfdr_chart(chart):
+            # list already filtered, but keep safe
+            pass
+        entry = price_entry_from_comms(chart)
+        if not entry:
+            continue
+        key = f"{normalize(chart.get('title'))}|{normalize(chart.get('artist'))}"
+        # Prefer Expert entry, then one with most timing info.
+        current = index.get(key)
+        if current is None:
+            index[key] = entry
+            continue
+        cur_is_expert = str(current.get("selectedDifficulty", "")).casefold() == "expert"
+        new_is_expert = str(entry.get("selectedDifficulty", "")).casefold() == "expert"
+        if new_is_expert and not cur_is_expert:
+            index[key] = entry
+    return index
+
+
+def get_comms_charts(listings, charts_by_id, seen_songs, seen_videos):
     added = 0
     for chart in listings:
-        try:
-            detail = comms_chart_detail(chart)
-        except (HTTPError, URLError, TimeoutError, OSError) as error:
-            print(f"Warning: skipping ParaCommsDB chart {chart['id']}: {error}")
+        if chart.get("isPack"):
             continue
-
-        video_id = detail.get("videoId")
+        video_id = chart.get("videoId")
         if not video_id:
             continue
         song_key = f"{normalize(chart['title'])}|{normalize(chart['artist'])}"
@@ -401,17 +494,16 @@ def get_comms_charts(listings, charts_by_id, seen_songs, seen_videos, by_key, by
         seen_songs.add(song_key)
         seen_videos.add(video_id)
 
-        price_entry = find_price_entry(chart, by_key, by_title)
         charts_by_id[f"comms:{chart['id']}:{video_id}"] = {
             "id": chart["id"],
             "title": chart["title"],
             "artist": chart["artist"],
-            "submissionDate": detail.get("submissionDate"),
-            "video": {"id": video_id, "url": detail.get("videoUrl")},
-            "coverUrl": detail.get("coverUrl"),
+            "submissionDate": chart.get("submissionDate"),
+            "video": {"id": video_id, "url": chart.get("videoUrl")},
+            "coverUrl": chart.get("coverUrl"),
             "chartUrl": chart["chartUrl"],
-            "_priceEntry": price_entry,
-            "_album": detail.get("album", ""),
+            "_priceEntry": price_entry_from_comms(chart),
+            "_album": chart.get("album", ""),
         }
         added += 1
     return added
@@ -435,18 +527,22 @@ def comms_kit_list():
 
 def comms_kit_detail(kit):
     kit_id = kit["id"]
+    if not REFRESH_REMOTE:
+        cached = cache_read("kits", kit_id)
+        if cached is not None:
+            return cached
     try:
         markup = fetch_html(kit["kitUrl"])
     except (HTTPError, URLError, TimeoutError, OSError) as error:
-        cached = cache_read("kits", kit_id)
+        cached = cache_read("kits", kit_id, allow_stale=True)
         if cached is not None:
-            print(f"Warning: using cached kit {kit_id} because the site is unavailable: {error}")
+            print(f"Warning: using cached kit {kit_id}: {error}")
             return cached
         raise
     heading = COMMS_KIT_HEADING_RE.search(markup)
     pieces = re.search(r"(\d+)\s+pieces", markup, re.I)
     downloads = re.search(r"(\d+)\s+Downloads", markup, re.I)
-    date_match = COMMS_DATE_RE.search(markup)
+    date_match = re.search(r"\b(\d{1,2}\s+[A-Za-z]{3}\s+\d{4})\b", markup)
     description = ""
     for candidate in COMMS_CARD_RE.findall(markup):
         if "detail-head" in candidate or "Rating:" in candidate:
@@ -459,7 +555,7 @@ def comms_kit_detail(kit):
         for src in COMMS_KIT_IMAGE_RE.findall(markup)
     ]
     data = {
-        "name": html.unescape(heading.group(1)).strip() if heading else f"Kit {kit_id}",
+        "name": strip_html(heading.group(1)) if heading else f"Kit {kit_id}",
         "pieces": int(pieces.group(1)) if pieces else None,
         "downloads": int(downloads.group(1)) if downloads else 0,
         "uploadedAt": parse_date(date_match.group(1)) if date_match else None,
@@ -509,31 +605,44 @@ def get_comms_kits():
 
 
 def get_thunderstore_mods():
+    cache_key = "alexfdr-mods"
+    if not REFRESH_REMOTE:
+        cached = cache_read("thunderstore", cache_key)
+        if cached is not None:
+            return cached
+
     packages = []
     next_url = THUNDERSTORE_API
-    while next_url:
-        request = Request(
-            next_url,
-            headers={
-                "User-Agent": "AlexFDRParaDBGallery/1.0",
-                "Accept": "application/json",
-                "Accept-Encoding": "gzip",
-            },
-        )
-        with urlopen(request, timeout=45) as response:
-            body = response.read()
-            if response.headers.get("Content-Encoding", "").lower() == "gzip":
-                body = gzip.decompress(body)
-            payload = json.loads(body.decode("utf-8"))
-        if isinstance(payload, list):
-            packages.extend(payload)
-            next_url = None
-        elif isinstance(payload, dict) and isinstance(payload.get("results"), list):
-            packages.extend(payload["results"])
-            following = payload.get("next")
-            next_url = urljoin(next_url, following) if following else None
-        else:
-            raise RuntimeError("Thunderstore returned an unexpected package list format")
+    try:
+        while next_url:
+            request = Request(
+                next_url,
+                headers={
+                    "User-Agent": "AlexFDRParaDBGallery/1.0",
+                    "Accept": "application/json",
+                    "Accept-Encoding": "gzip",
+                },
+            )
+            with urlopen(request, timeout=45) as response:
+                body = response.read()
+                if response.headers.get("Content-Encoding", "").lower() == "gzip":
+                    body = gzip.decompress(body)
+                payload = json.loads(body.decode("utf-8"))
+            if isinstance(payload, list):
+                packages.extend(payload)
+                next_url = None
+            elif isinstance(payload, dict) and isinstance(payload.get("results"), list):
+                packages.extend(payload["results"])
+                following = payload.get("next")
+                next_url = urljoin(next_url, following) if following else None
+            else:
+                raise RuntimeError("Thunderstore returned an unexpected package list format")
+    except (HTTPError, URLError, TimeoutError, OSError, RuntimeError, json.JSONDecodeError) as error:
+        cached = cache_read("thunderstore", cache_key, allow_stale=True)
+        if cached is not None:
+            print(f"Warning: using cached Thunderstore mods: {error}")
+            return cached
+        raise
 
     mods = []
     for package in packages:
@@ -545,184 +654,172 @@ def get_thunderstore_mods():
         version = active_versions[0] if active_versions else {}
         icon = version.get("icon")
         if isinstance(icon, str) and icon.startswith("/"):
-            icon = "https://thunderstore.io" + icon
-        package_name = package.get("name") or ""
+            icon = f"https://thunderstore.io{icon}"
+        icon_local = cache_cover(icon) if isinstance(icon, str) and icon.startswith("https://") else None
+        download_url = version.get("download_url")
+        if isinstance(download_url, str) and download_url.startswith("/"):
+            download_url = f"https://thunderstore.io{download_url}"
+        dependencies = [
+            str(dep) for dep in (version.get("dependencies") or []) if isinstance(dep, str)
+        ]
         mods.append({
-            "owner": owner,
-            "name": package_name,
-            "fullName": package.get("full_name") or f"{owner}-{package_name}",
-            "packageUrl": package.get("package_url") or f"https://thunderstore.io/c/paradiddle/p/{quote(owner)}/{quote(package_name)}/",
-            "iconUrl": icon if isinstance(icon, str) and icon.startswith("https://") else None,
+            "name": package.get("name"),
+            "fullName": package.get("full_name"),
+            "owner": package.get("owner"),
+            "packageUrl": package.get("package_url"),
+            "dateCreated": package.get("date_created"),
+            "dateUpdated": package.get("date_updated"),
+            "ratingScore": package.get("rating_score", 0),
+            "isPinned": package.get("is_pinned", False),
+            "isDeprecated": package.get("is_deprecated", False),
+            "totalDownloads": package.get("total_downloads", 0),
+            "latestVersion": version.get("version_number"),
             "description": version.get("description") or "",
-            "version": version.get("version_number") or "",
-            "updatedAt": package.get("date_updated") or version.get("date_created"),
-            "downloads": int(version.get("downloads") or 0),
-            "categories": sorted(package.get("categories") or []),
-            "downloadUrl": version.get("download_url") or "",
+            "downloadUrl": download_url,
+            "downloads": version.get("downloads", 0),
+            "iconUrl": icon_local or icon,
+            "websiteUrl": version.get("website_url") or "",
+            "dependencies": dependencies,
         })
-    mods.sort(key=lambda item: (item.get("name") or "").casefold())
+
+    mods.sort(key=lambda mod: ((mod.get("dateUpdated") or ""), (mod.get("name") or "")), reverse=True)
+    cache_write("thunderstore", cache_key, mods)
     return mods
 
 
 def main():
-    by_key, by_title = load_price_catalog()
-    charts_by_id = {}
-    seen_songs = set()
+    matches = {}
     seen_videos = set()
+    seen_songs = set()
     offset = 0
     total = None
+
+    # ParaCommsDB API is the source of charting-time/album metadata.
+    comms_charts = comms_chart_list()
+    comms_by_song = {}
+    comms_price_by_song = {}
+    for chart in comms_charts:
+        song_key = f"{normalize(chart.get('title'))}|{normalize(chart.get('artist'))}"
+        if song_key and song_key not in comms_by_song:
+            comms_by_song[song_key] = chart
+        entry = price_entry_from_comms(chart)
+        if not entry:
+            continue
+        existing = comms_price_by_song.get(song_key)
+        if existing is None:
+            comms_price_by_song[song_key] = entry
+        else:
+            existing_is_expert = str(existing.get("selectedDifficulty", "")).casefold() == "expert"
+            new_is_expert = str(entry.get("selectedDifficulty", "")).casefold() == "expert"
+            if new_is_expert and not existing_is_expert:
+                comms_price_by_song[song_key] = entry
+
     while total is None or offset < total:
-        payload = get_page(offset)
-        if not payload.get("success"):
-            raise RuntimeError(payload.get("errorMessage", "ParaDB API returned an unsuccessful response"))
-        maps = payload.get("maps", [])
-        total = int(payload.get("totalCount", 0))
-        for chart in maps:
+        page = get_page(offset)
+        total = page["total"]
+        for chart in page["results"]:
             if chart.get("uploader") != UPLOADER:
                 continue
-            description = chart.get("description") or ""
-            parser = Links()
-            parser.feed(description)
-            candidates = parser.urls + URL_RE.findall(description)
-            videos = []
-            seen = set()
-            for url in candidates:
-                url = html.unescape(url).rstrip(".,);]")
-                video_id = youtube_id(url)
-                if video_id and video_id not in seen:
-                    seen.add(video_id)
-                    videos.append({"id": video_id, "url": url})
-            price_entry = find_price_entry(chart, by_key, by_title)
-            chart_url = f"https://paradb.net/map/{quote(str(chart.get('id', '')), safe='')}"
             song_key = f"{normalize(chart.get('title'))}|{normalize(chart.get('artist'))}"
-            # A chart description can contain several videos for the same song.
-            # Keep the first one so the gallery never shows the same song twice.
-            for video in videos:
-                if song_key in seen_songs:
-                    break
-                if video["id"] in seen_videos:
+            seen_songs.add(song_key)
+            parser = Links()
+            parser.feed(chart.get("description") or "")
+            for candidate in parser.urls + URL_RE.findall(chart.get("description") or ""):
+                candidate = candidate.rstrip(".,);]")
+                video_id = youtube_id(candidate)
+                if not video_id or video_id in seen_videos:
                     continue
-                seen_songs.add(song_key)
-                seen_videos.add(video["id"])
-                charts_by_id[f"{chart.get('id')}:{video['id']}"] = {
-                    "id": chart.get("id"),
-                    "title": chart.get("title", ""),
-                    "artist": chart.get("artist", ""),
+                seen_videos.add(video_id)
+                key = f"{chart['id']}:{video_id}"
+                if key in matches:
+                    continue
+                comms = comms_by_song.get(song_key)
+                price_entry = comms_price_by_song.get(song_key)
+                matches[key] = {
+                    "id": chart["id"],
+                    "title": chart["title"],
+                    "artist": chart["artist"],
                     "submissionDate": chart.get("submissionDate"),
-                    "video": video,
-                    "coverUrl": cover_url(chart),
-                    "chartUrl": chart_url,
+                    "video": {"id": video_id, "url": candidate},
+                    "coverUrl": (comms or {}).get("coverUrl") or cover_url(chart),
+                    "chartUrl": (comms or {}).get("chartUrl") or f"https://paradb.net/map/{chart['id']}",
                     "_priceEntry": price_entry,
+                    "_album": (price_entry or {}).get("album") or (comms or {}).get("album") or "",
                 }
-        offset += len(maps)
-        if not maps:
-            break
-        time.sleep(0.15)
+        offset += LIMIT
 
-    try:
-        comms_listings = comms_chart_list()
-    except (HTTPError, URLError, TimeoutError, OSError) as error:
-        print(f"Warning: ParaCommsDB chart list unavailable: {error}")
-        comms_listings = []
+    added_comms = get_comms_charts(comms_charts, matches, seen_songs, seen_videos)
 
-    # Every card uses a ParaCommsDB chart page when the same song exists there.
-    # Songs without a ParaCommsDB match keep their ParaDB chart URL.
-    comms_chart_urls = {}
-    for chart in comms_listings:
-        song_key = f"{normalize(chart['title'])}|{normalize(chart['artist'])}"
-        comms_chart_urls.setdefault(song_key, chart["chartUrl"])
-    for chart in charts_by_id.values():
-        song_key = f"{normalize(chart.get('title'))}|{normalize(chart.get('artist'))}"
-        if song_key in comms_chart_urls:
-            chart["chartUrl"] = comms_chart_urls[song_key]
+    album_counts = {}
+    for chart in matches.values():
+        key = normalize(chart.get("_album"))
+        if key:
+            album_counts[key] = album_counts.get(key, 0) + 1
 
-    # ParaDB is the primary source. Its normalized song keys and video IDs are
-    # reserved first so ParaCommsDB can only fill gaps.
-    seen_songs = {
-        f"{normalize(chart.get('title'))}|{normalize(chart.get('artist'))}"
-        for chart in charts_by_id.values()
-    }
-    seen_videos = {chart["video"]["id"] for chart in charts_by_id.values()}
-    comms_added = get_comms_charts(comms_listings, charts_by_id, seen_songs, seen_videos, by_key, by_title)
-
-    # Count unique matched songs per album, not preview videos, before applying the
-    # $10-per-song base rate for albums represented by six or more gallery songs.
-    matched_songs = {}
-    for chart in charts_by_id.values():
-        entry = chart.get("_priceEntry")
-        if entry:
-            matched_songs[chart["id"]] = entry
-    album_songs = {}
-    for entry in matched_songs.values():
-        album_key = normalize(entry.get("album"))
-        if album_key:
-            album_songs.setdefault(album_key, set()).add(
-                f"{normalize(entry.get('title'))}|{normalize(entry.get('artist'))}"
-            )
-
-    result_charts = []
-    for chart in charts_by_id.values():
+    charts = []
+    for chart in matches.values():
         entry = chart.pop("_priceEntry", None)
-        chart.pop("_album", None)
+        album = chart.pop("_album", "")
+        chart["coverUrl"] = cache_cover(chart.get("coverUrl"))
         if entry:
-            album_key = normalize(entry.get("album"))
-            album_count = len(album_songs.get(album_key, set())) if album_key else 0
-            estimate = estimate_price(entry, album_count)
-            if estimate:
-                chart["estimate"] = estimate
-            else:
-                chart["estimateUnavailableReason"] = "No Expert difficulty mapping time was found."
-        result_charts.append(chart)
+            album_key = normalize(album)
+            chart["priceEstimate"] = estimate_price(entry, album_counts.get(album_key, 0))
+        charts.append(chart)
 
-    cached_covers = 0
-    for chart in result_charts:
-        source = chart.get("coverUrl")
-        cached = cache_cover(source)
-        if cached:
-            chart["coverSourceUrl"] = source
-            chart["coverUrl"] = cached
-            cached_covers += 1
-
-    expected_covers = {
-        Path(chart["coverUrl"]).name
-        for chart in result_charts
-        if str(chart.get("coverUrl", "")).startswith("data/covers/")
+    charts.sort(key=lambda chart: (chart["submissionDate"] or "", chart["title"].lower()), reverse=True)
+    OUT.parent.mkdir(parents=True, exist_ok=True)
+    output = {
+        "generatedAt": datetime.utcnow().isoformat(timespec="seconds") + "Z",
+        "uploader": UPLOADER,
+        "count": len(charts),
+        "pricingNote": "Rough estimate from ParaCommsDB chartingTime (API): selected difficulty uses Expert when available, otherwise the highest available difficulty. $15 base when selected mapping time is under 45 minutes, otherwise $20 base, plus $2 per extra difficulty, plus $2 service fee, plus max($2, 10-minute-rounded selected time). Matched albums with 6+ songs use a $10 base instead of $15/$20. 6-song album discount applied when the gallery contains 6+ matched charts from the same album.",
+        "charts": charts,
     }
-    if COVERS_DIR.exists():
-        for path in COVERS_DIR.iterdir():
-            if path.is_file() and path.name not in expected_covers:
-                path.unlink()
+    OUT.write_text(json.dumps(output, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    print(f"Wrote {len(charts)} charts ({added_comms} from ParaCommsDB) to {OUT}")
 
     mods = get_thunderstore_mods()
-    kits = get_comms_kits()
-
-    result = {
-        "source": API,
-        "uploader": UPLOADER,
-        "updatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-        "charts": sorted(result_charts, key=lambda item: item.get("submissionDate") or "", reverse=True),
-    }
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    OUT.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    mods_result = {
-        "source": THUNDERSTORE_API,
-        "owner": "AlexFDR",
-        "updatedAt": result["updatedAt"],
+    mods_output = {
+        "generatedAt": datetime.utcnow().isoformat(timespec="seconds") + "Z",
+        "owner": "alexfdr",
+        "count": len(mods),
         "mods": mods,
     }
-    MODS_OUT.write_text(json.dumps(mods_result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    kits_result = {
-        "source": f"{COMMS_BASE}/u/{COMMS_USER}/kits/",
-        "owner": COMMS_USER,
-        "updatedAt": result["updatedAt"],
+    MODS_OUT.write_text(json.dumps(mods_output, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    print(f"Wrote {len(mods)} Thunderstore mods to {MODS_OUT}")
+
+    kits = []
+    for kit in comms_kit_list():
+        try:
+            detail = comms_kit_detail(kit)
+        except (HTTPError, URLError, TimeoutError, OSError) as error:
+            print(f"Warning: skipping ParaCommsDB kit {kit['id']}: {error}")
+            continue
+        detail_images = []
+        for image in detail.get("images", []):
+            local = cache_cover(image)
+            if local:
+                detail_images.append(local)
+        kits.append({
+            "id": kit["id"],
+            "name": detail.get("name") or f"Kit {kit['id']}",
+            "kitUrl": kit["kitUrl"],
+            "downloadUrl": detail.get("downloadUrl"),
+            "uploadedAt": detail.get("uploadedAt"),
+            "pieces": detail.get("pieces"),
+            "downloads": detail.get("downloads", 0),
+            "description": detail.get("description", ""),
+            "images": detail_images,
+        })
+    kits.sort(key=lambda kit: (kit.get("uploadedAt") or "", kit.get("name", "").lower()), reverse=True)
+    kits_output = {
+        "generatedAt": datetime.utcnow().isoformat(timespec="seconds") + "Z",
+        "uploader": COMMS_USER,
+        "count": len(kits),
         "kits": kits,
     }
-    KITS_OUT.write_text(json.dumps(kits_result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(
-        f"Wrote {len(result['charts'])} videos ({comms_added} from ParaCommsDB), "
-        f"{len(mods)} Thunderstore mods and {len(kits)} kits; "
-        f"cached {cached_covers} cover images."
-    )
+    KITS_OUT.write_text(json.dumps(kits_output, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    print(f"Wrote {len(kits)} ParaCommsDB kits to {KITS_OUT}")
 
 
 if __name__ == "__main__":

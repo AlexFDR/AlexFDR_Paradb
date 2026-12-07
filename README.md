@@ -1,4 +1,4 @@
-# AlexFDR ParaDB Video Gallery
+﻿# AlexFDR ParaDB Video Gallery
 
 A static GitHub Pages gallery for YouTube previews in ParaDB charts uploaded by U9EAF8A, with gaps filled by AlexFDR's ParaCommsDB charts. It also lists AlexFDR's downloadable ParaCommsDB kits and Paradiddle mods from Thunderstore.
 
@@ -10,7 +10,8 @@ A static GitHub Pages gallery for YouTube previews in ParaDB charts uploaded by 
 - Lists AlexFDR's four ParaCommsDB kits with previews and `.rlrr` download links.
 - Fetches live ParaCommsDB listings/details and falls back to the seven-day cache only when the site is unavailable; the cache lives outside the published site files. Cover images are cached in `data/covers/` and restored from the Actions cache.
 - Loads a YouTube embed only after its cached cover thumbnail is clicked.
-- Shows rough price estimates for locally matched charts using the saved Expert mappingTime; AutoSaves are excluded.
+- Uses the ParaCommsDB public API (`/api/charts/`) for chart metadata and charting times (`ChartingTime[i]` corresponds to `Difficulties[i]`) and uses that data for rough price estimates (no local pricing file).
+- Caches ParaDB/ParaCommsDB/Thunderstore responses and cover images locally; generation is cache-first to avoid API load (REFRESH_REMOTE=1 is used by the workflow when refreshing).
 - Fetches AlexFDR's Paradiddle mod listings from Thunderstore's community package API.
 - Opens the pricing explanation from the button beside the search field.
 - Uses a locally vendored Bootstrap 5.3 stylesheet for the responsive grid, forms, buttons, and utilities; the dark gallery theme remains in `styles.css`.

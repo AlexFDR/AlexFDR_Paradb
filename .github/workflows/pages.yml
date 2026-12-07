@@ -1,4 +1,4 @@
-name: Refresh gallery and publish
+﻿name: Refresh gallery and publish
 
 on:
   push:
@@ -49,6 +49,7 @@ jobs:
       - name: Refresh chart data
         env:
           PARACOMMS_CACHE_DIR: ${{ runner.temp }}/paracommsdb-cache
+          REFRESH_REMOTE: '1'
         run: python scripts/update_data.py
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5

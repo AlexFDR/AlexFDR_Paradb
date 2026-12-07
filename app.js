@@ -15,6 +15,7 @@ const searchLabel = document.querySelector('#search-label');
 const search = document.querySelector('#search');
 const count = document.querySelector('#count');
 const howButton = document.querySelector('#how-button');
+const refreshDataButton = document.querySelector('#refresh-data-button');
 const infoDialog = document.querySelector('#info-dialog');
 const closeDialog = document.querySelector('#close-dialog');
 const menuToggle = document.querySelector('#menu-toggle');
@@ -23,6 +24,8 @@ let charts = [];
 let mods = [];
 let kits = [];
 let activePage = 'videos';
+const REFRESH_COMMAND = 'runupdateloop()';
+const REFRESH_WORKFLOW_URL = 'https://github.com/AlexFDR/AlexFDR_Paradb/actions/workflows/pages.yml';
 
 const IMAGE_HOSTS = new Set(['i.ytimg.com', 'paradb.net', 'paracommsdb.fencil.xyz', 'thunderstore.io']);
 
@@ -259,7 +262,7 @@ function renderMods() {
     card.className = 'card h-100 w-100 mod-card';
     const header = document.createElement('div');
     header.className = 'mod-header';
-    const iconUrl = safeExternalUrl(mod.iconUrl);
+    const iconUrl = safeCoverUrl(mod.iconUrl) || safeExternalUrl(mod.iconUrl);
     if (iconUrl) {
       const icon = document.createElement('img');
       icon.className = 'mod-icon';
@@ -367,7 +370,7 @@ function renderKits() {
     const card = document.createElement('article');
     card.className = 'card h-100 w-100 kit-card';
 
-    const images = (kit.images || []).map(safeImageUrl).filter(Boolean).slice(0, 1);
+    const images = (kit.images || []).map((value) => safeCoverUrl(value) || safeImageUrl(value)).filter(Boolean).slice(0, 1);
     if (images.length) {
       const imageRow = document.createElement('div');
       imageRow.className = 'kit-images';
@@ -527,13 +530,28 @@ window.addEventListener('resize', () => {
   if (window.innerWidth >= 576) setMenuOpen(false);
 }, { passive: true });
 
+function isRefreshCommand(value) {
+  const command = String(value || '').trim().toLocaleLowerCase().replace(/\s+/g, '');
+  return command === REFRESH_COMMAND || command === 'runupdateloop';
+}
+
+function syncRefreshButton() {
+  if (!refreshDataButton) return;
+  refreshDataButton.hidden = !isRefreshCommand(search.value);
+}
+
 if (window.location.hash === '#mods') selectPage('mods');
 if (window.location.hash === '#kits') selectPage('kits');
 search.addEventListener('input', () => {
+  syncRefreshButton();
   if (activePage === 'mods') renderMods();
   else if (activePage === 'kits') renderKits();
   else renderVideos();
 });
+refreshDataButton?.addEventListener('click', () => {
+  window.open(REFRESH_WORKFLOW_URL, '_blank', 'noopener,noreferrer');
+});
+syncRefreshButton();
 howButton.addEventListener('click', () => infoDialog.showModal());
 if (window.location.hash === '#how') {
   infoDialog.showModal();

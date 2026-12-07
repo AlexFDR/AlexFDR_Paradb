@@ -85,21 +85,28 @@ h2 { margin: 0; font-size: 1.32rem; letter-spacing: -.035em; }
 @media (min-width: 768px) {
   .toolbar {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) auto auto;
     grid-template-rows: auto auto auto;
     gap: .5rem;
     align-items: center;
   }
   .toolbar .search-label { grid-column: 1 / -1; grid-row: 1; }
   .toolbar #search { grid-column: 1; grid-row: 2; }
-  .toolbar #how-button {
+  .toolbar #refresh-data-button {
     grid-column: 2;
+    grid-row: 2;
+    align-self: stretch;
+    white-space: nowrap;
+  }
+  .toolbar #how-button {
+    grid-column: 3;
     grid-row: 2;
     align-self: stretch;
     padding: .84rem 1.1rem;
   }
   .toolbar .count { grid-column: 1 / -1; grid-row: 3; }
 }
+.refresh-data-button[hidden] { display: none !important; }
 .count, footer, .date, .artist, .price-estimate, .price-tooltip, .mod-tag, .tooltip-line {
   font-family: 'DM Mono', ui-monospace, monospace;
 }
