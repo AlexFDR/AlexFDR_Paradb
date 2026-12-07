@@ -78,7 +78,7 @@ function safeImageUrl(value) {
 
 function safeLocalAsset(value) {
   const text = String(value ?? '');
-  return /^data\/covers\/[A-Za-z0-9._-]+$/.test(text) ? text : null;
+  return /^data\/covers\/[-Za-z0-9._-]+$/.test(text) ? text : null;
 }
 
 function safeCoverUrl(value) {
@@ -191,11 +191,12 @@ function renderVideos() {
     date.textContent = formatDate(chart.submissionDate);
     meta.append(date);
 
+    const estimateData = chart.priceEstimate || chart.estimate || null;
     const estimate = document.createElement('span');
-    estimate.className = chart.estimate ? 'price-estimate' : 'price-estimate missing';
+    estimate.className = estimateData ? 'price-estimate' : 'price-estimate missing';
     estimate.tabIndex = 0;
-    estimate.textContent = chart.estimate ? `~${formatMoney(chart.estimate.total)} estimate` : 'Estimate unavailable';
-    const tooltipLines = estimateTooltipItems(chart.estimate, chart.estimateUnavailableReason);
+    estimate.textContent = estimateData ? `~${formatMoney(estimateData.total)} estimate` : 'Estimate unavailable';
+    const tooltipLines = estimateTooltipItems(estimateData, chart.estimateUnavailableReason);
     estimate.setAttribute('aria-label', tooltipLines.map((line) => `${line.label}: ${line.value}`).join('. '));
     estimate.addEventListener('mouseenter', () => positionPriceTooltip(estimate));
     estimate.addEventListener('focus', () => positionPriceTooltip(estimate));
@@ -492,19 +493,19 @@ function selectPage(page) {
   (showingMods ? modsTab : showingKits ? kitsTab : videosTab).setAttribute('aria-current', 'page');
 
   if (showingMods) {
-    pageTitle.textContent = 'AlexFDR’s mods';
+    pageTitle.textContent = "AlexFDR's mods";
     searchLabel.textContent = 'Find a mod';
     search.placeholder = 'Search mods…';
     howButton.hidden = true;
     renderMods();
   } else if (showingKits) {
-    pageTitle.textContent = 'AlexFDR’s kits';
+    pageTitle.textContent = "AlexFDR's kits";
     searchLabel.textContent = 'Find a kit';
     search.placeholder = 'Search kits…';
     howButton.hidden = true;
     renderKits();
   } else {
-    pageTitle.textContent = 'AlexFDR’s charts';
+    pageTitle.textContent = "AlexFDR's charts";
     searchLabel.textContent = 'Find a song or artist';
     search.placeholder = 'Search the gallery…';
     howButton.hidden = false;

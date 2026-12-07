@@ -1,26 +1,26 @@
-﻿<!doctype html>
+<!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#17080b" />
-    <meta name="description" content="AlexFDRâ€™s ParaDB and ParaCommsDB chart videos, downloadable drum kits, and Paradiddle mods. Chart estimates are rough; albums of six or more songs use a $10-per-song base." />
+    <meta name="description" content="AlexFDR's ParaDB and ParaCommsDB chart videos, downloadable drum kits, and Paradiddle mods. Chart estimates are rough; albums of six or more songs use a $10-per-song base." />
     <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="AlexFDRâ€™s gallery" />
+    <meta property="og:site_name" content="AlexFDR's gallery" />
     <meta property="og:title" content="AlexFDR - Paradiddle custom chart portfolio" />
     <meta property="og:url" content="https://alexfdr.github.io/AlexFDR_Paradb/" />
     <meta property="og:image" content="https://alexfdr.github.io/AlexFDR_Paradb/assets/embed.png" />
     <meta property="og:image:type" content="image/png" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:image" content="https://alexfdr.github.io/AlexFDR_Paradb/assets/embed.png" />
-    <title>AlexFDR â€” Videos, Kits &amp; Mods</title>
+    <title>AlexFDR - Videos, Kits &amp; Mods</title>
     <link rel="preconnect" href="https://i.ytimg.com" />
     <link rel="preconnect" href="https://paradb.net" />
     <link rel="preconnect" href="https://paracommsdb.fencil.xyz" />
     <link rel="preconnect" href="https://thunderstore.io" />
     <link rel="stylesheet" href="assets/vendor/bootstrap.min.css?v=5" />
-    <link rel="stylesheet" href="styles.css?v=9" />
-    <script src="app.js?v=9" defer></script>
+    <link rel="stylesheet" href="styles.css?v=10" />
+    <script src="app.js?v=10" defer></script>
   </head>
   <body>
     <main class="shell container-fluid px-3 px-sm-4">
@@ -36,19 +36,19 @@
           </div>
           <div class="nav-links d-flex flex-column flex-sm-row flex-wrap gap-2 w-100 w-sm-auto ms-sm-auto mt-2 mt-sm-0" aria-label="External links">
             <span class="nav-links-title d-sm-none">External links</span>
-            <a class="nav-link btn btn-sm" href="https://paracommsdb.fencil.xyz/u/AlexFDR/" target="_blank" rel="noreferrer">ParaCommsDB â†—</a>
-            <a class="nav-link btn btn-sm" href="https://paradb.net/?filter=eyJ0eXBlIjoiY21wIiwiZmllbGQiOiJ1cGxvYWRlciIsIm9wIjoiZXEiLCJ2YWx1ZSI6IlU5RUFGOEEifQ" target="_blank" rel="noreferrer">ParaDB â†—</a>
-            <a class="nav-link btn btn-sm" href="https://discord.gg/paradiddle" target="_blank" rel="noreferrer">Official Discord â†—</a>
-            <a class="nav-link btn btn-sm" href="https://discord.gg/E67XUKbGFa" target="_blank" rel="noreferrer">Comms Discord â†—</a>
+            <a class="nav-link btn btn-sm" href="https://paracommsdb.fencil.xyz/u/AlexFDR/" target="_blank" rel="noreferrer">ParaCommsDB &#8599;</a>
+            <a class="nav-link btn btn-sm" href="https://paradb.net/?filter=eyJ0eXBlIjoiY21wIiwiZmllbGQiOiJ1cGxvYWRlciIsIm9wIjoiZXEiLCJ2YWx1ZSI6IlU5RUFGOEEifQ" target="_blank" rel="noreferrer">ParaDB &#8599;</a>
+            <a class="nav-link btn btn-sm" href="https://discord.gg/paradiddle" target="_blank" rel="noreferrer">Official Discord &#8599;</a>
+            <a class="nav-link btn btn-sm" href="https://discord.gg/E67XUKbGFa" target="_blank" rel="noreferrer">Comms Discord &#8599;</a>
           </div>
         </div>
       </nav>
       <header class="hero py-4 py-md-5">
-        <h1 id="page-title">AlexFDRâ€™s charts</h1>
+        <h1 id="page-title">AlexFDR's charts</h1>
         <div class="toolbar">
           <label id="search-label" class="search-label form-label small" for="search">Find a song or artist</label>
-          <input id="search" class="form-control" type="search" placeholder="Search the galleryâ€¦" autocomplete="off" />
-          <p id="count" class="count small" aria-live="polite">Loading chartsâ€¦</p>
+          <input id="search" class="form-control" type="search" placeholder="Search the gallery..." autocomplete="off" />
+          <p id="count" class="count small" aria-live="polite">Loading charts...</p>
           <div class="toolbar-actions">
             <button id="refresh-data-button" class="btn btn-outline-light refresh-data-button" type="button" hidden>Refresh data</button>
             <button id="how-button" class="info-button btn" type="button" aria-haspopup="dialog" aria-controls="info-dialog">How does it work?</button>
@@ -74,21 +74,21 @@
     </main>
     <dialog id="info-dialog" class="info-dialog" aria-labelledby="dialog-title">
       <article class="dialog-card">
-        <button id="close-dialog" class="close-button btn btn-sm" type="button" aria-label="Close information">Ã—</button>
+        <button id="close-dialog" class="close-button btn btn-sm" type="button" aria-label="Close information">&times;</button>
         <h2 id="dialog-title">How does it work?</h2>
         <div class="dialog-copy">
-          <p>Because song complexity varies wildly from track to track, don't assume that just because a song doesn't have crazy fills or reality bending time signatures doesn't mean that a song's <em>â€œEasy to chartâ€.</em> The difficulty to chart a song comes primarily from if it's quantized or not. Non quantized tracks can double the amount of time it takes to chart it.</p>
+          <p>Because song complexity varies wildly from track to track, don't assume that just because a song doesn't have crazy fills or reality bending time signatures doesn't mean that a song's <em>"Easy to chart".</em> The difficulty to chart a song comes primarily from if it's quantized or not. Non quantized tracks can double the amount of time it takes to chart it.</p>
           <p>Good rule of thumb, if a song's by <a href="https://i.imgur.com/WdY1ypn.png" target="_blank" rel="noreferrer">Lars Ulrich</a>, or from before the mid 80's, or is from a relatively unknown or small band (at the time it was recorded) it's most likely not quantized, meaning it's going to be a nightmare to chart so it'll cost more.</p>
-          <p>Ignoring a few outliers, all of my charts use my own custom kit so that anyone that wants to play my charts only needs to make their kit once and have all of them work out of the box without having to move pieces and stuff. I might do custom kits every once in a while but that's on a case by case basis, just keep in mind that since i'm pretty much out of a VR headset right now it'll come at a significant premium since i'd need to ask either mother or fencil to make one and i think they should get something for their time.</p>
+          <p>Ignoring a few outliers, all of my charts use my own custom kit so that anyone that wants to play my charts only needs to make their kit once and have all of them work out of the box without having to move pieces and stuff. I might do custom kits every once in a while but that's on a case by case basis, just keep in mind that since I'm pretty much out of a VR headset right now it'll come at a significant premium since i'd need to ask either mother or fencil to make one and i think they should get something for their time.</p>
           <h3>Pricing</h3>
           <p>My rate is:</p>
           <p class="rate-line"><span class="rate-chip">$20 base + $2 'service fee'</span> + <span class="rate-chip">$1 per 10 minutes spent charting the track, which doubles for multiple difficulties with a minimum of $2</span></p>
           <p>For example, if a chart took 2 hours on Expert, 30 minutes on Hard, and 2 minutes on Medium, the calculation would be:</p>
           <div class="example-breakdown" aria-label="Example price breakdown">
             <div class="example-row"><span>Base + service fee</span><strong>$20 + $2 = $22</strong></div>
-            <div class="example-row"><span>Expert Â· 2 hours</span><strong>120 min Ã— $1/10 min = $12</strong></div>
-            <div class="example-row"><span>Hard Â· double rate</span><strong>30 min Ã— $2/10 min = $6</strong></div>
-            <div class="example-row"><span>Medium Â· $2 minimum</span><strong>2 min = $2</strong></div>
+            <div class="example-row"><span>Expert &middot; 2 hours</span><strong>120 min x $1/10 min = $12</strong></div>
+            <div class="example-row"><span>Hard &middot; double rate</span><strong>30 min x $2/10 min = $6</strong></div>
+            <div class="example-row"><span>Medium &middot; $2 minimum</span><strong>2 min = $2</strong></div>
             <div class="example-row example-total"><span>Total</span><strong>$42</strong></div>
           </div>
           <p>I both increased the pricing for for extra difficulties and added a minimum because i realized that, in most cases, I wouldn't even get paid for multiple difficulties on some songs since they are sometimes really quick turn arounds but i still have to do work on them.</p>
