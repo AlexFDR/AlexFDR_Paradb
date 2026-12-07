@@ -25,7 +25,7 @@ let mods = [];
 let kits = [];
 let activePage = 'videos';
 let refreshInFlight = false;
-const REFRESH_COMMAND = 'runupdateloop()';
+const REFRESH_COMMAND = 'updateupdateupdate';
 const REFRESH_REPO = 'AlexFDR/AlexFDR_Paradb';
 const REFRESH_WORKFLOW = 'pages.yml';
 const REFRESH_TOKEN_KEY = 'alexfdr_refresh_token';
@@ -536,7 +536,7 @@ window.addEventListener('resize', () => {
 
 function isRefreshCommand(value) {
   const command = String(value || '').trim().toLocaleLowerCase().replace(/\s+/g, '');
-  return command === REFRESH_COMMAND || command === 'runupdateloop';
+  return command === REFRESH_COMMAND || command === 'runupdateloop' || command === 'runupdateloop()';
 }
 
 function syncRefreshButton() {
