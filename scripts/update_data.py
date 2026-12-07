@@ -694,10 +694,15 @@ def main():
     comms_charts = comms_chart_list()
     comms_by_song = {}
     comms_price_by_song = {}
+    comms_by_video = {}
+    comms_price_by_video = {}
     for chart in comms_charts:
         song_key = f"{normalize(chart.get('title'))}|{normalize(chart.get('artist'))}"
         if song_key and song_key not in comms_by_song:
             comms_by_song[song_key] = chart
+        video_id = chart.get("videoId")
+        if video_id and video_id not in comms_by_video:
+            comms_by_video[video_id] = chart
         entry = price_entry_from_comms(chart)
         if not entry:
             continue
@@ -709,6 +714,15 @@ def main():
             new_is_expert = str(entry.get("selectedDifficulty", "")).casefold() == "expert"
             if new_is_expert and not existing_is_expert:
                 comms_price_by_song[song_key] = entry
+        if video_id:
+            existing_video = comms_price_by_video.get(video_id)
+            if existing_video is None:
+                comms_price_by_video[video_id] = entry
+            else:
+                existing_is_expert = str(existing_video.get("selectedDifficulty", "")).casefold() == "expert"
+                new_is_expert = str(entry.get("selectedDifficulty", "")).casefold() == "expert"
+                if new_is_expert and not existing_is_expert:
+                    comms_price_by_video[video_id] = entry
 
     while total is None or offset < total:
         page = get_page(offset)
@@ -734,8 +748,8 @@ def main():
                 key = f"{chart['id']}:{video_id}"
                 if key in matches:
                     continue
-                comms = comms_by_song.get(song_key)
-                price_entry = comms_price_by_song.get(song_key)
+                comms = comms_by_song.get(song_key) or comms_by_video.get(video_id)
+                price_entry = comms_price_by_song.get(song_key) or comms_price_by_video.get(video_id)
                 matches[key] = {
                     "id": chart["id"],
                     "title": chart["title"],
