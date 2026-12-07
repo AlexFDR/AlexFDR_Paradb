@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Fetch public ParaDB charts and publish uploader U9EAF8A's YouTube previews.
 
-ParaCommsDB is used only as a fallback for charts that ParaDB does not provide.
+ParaDB is the primary chart source. ParaCommsDB's public API fills gaps for charts
+that ParaDB does not provide and supplies charting-time data for estimates.
 Both sources are deduplicated by normalized artist/title and by YouTube video ID.
 """
 import gzip
@@ -14,7 +15,7 @@ import os
 import re
 import time
 import unicodedata
-from datetime import datetime
+from datetime import datetime, timezone
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -33,19 +34,14 @@ THUNDERSTORE_API = "https://thunderstore.io/c/paradiddle/api/v1/package/"
 URL_RE = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
 
 COMMS_BASE = "https://paracommsdb.fencil.xyz"
+COMMS_API = f"{COMMS_BASE}/api/charts/"
 COMMS_USER = "AlexFDR"
 COMMS_CACHE = Path(os.environ.get("PARACOMMS_CACHE_DIR") or (DATA_DIR / ".cache" / "paracommsdb"))
-CACHE_TTL = 7 * 24 * 60 * 60
+CACHE_TTL = 30 * 24 * 60 * 60
+REFRESH_REMOTE = os.environ.get("REFRESH_REMOTE", "").strip().lower() in {"1", "true", "yes"}
+DIFFICULTY_RANK = {"expert": 5, "insane": 5, "expert+": 5, "hard": 4, "medium": 3, "normal": 3, "easy": 2}
 
-COMMS_CHART_LINK_RE = re.compile(r'<a href="(/chart/(\d+)/)"><b>(.*?)</b></a>', re.I | re.S)
-COMMS_VIDEO_RE = re.compile(r'data-video="([\w-]+)"')
-COMMS_ALBUM_RE = re.compile(r"Album:\s*([^<\r\n]+)", re.I)
-COMMS_DATE_RE = re.compile(r"·\s*(\d{1,2}\s+[A-Za-z]{3}\s+\d{4})")
-COMMS_DIFF_RE = re.compile(r'class="diff\s+([^"]+)"', re.I)
-COMMS_KIND_RE = re.compile(r"ctag ctag-([a-z]+)", re.I)
-COMMS_OG_IMAGE_RE = re.compile(r'<meta property="og:image" content="([^"]+)"', re.I)
 COMMS_KIT_LINK_RE = re.compile(r'<a class="poster-link" href="(/kit/(\d+)/)">', re.I)
-COMMS_KIT_NAME_RE = re.compile(r'<b class="t" title="([^"]+)">', re.I)
 COMMS_KIT_HEADING_RE = re.compile(r'<h2 class="flush">\s*(?:🥁\s*)?(.*?)</h2>', re.I | re.S)
 COMMS_KIT_IMAGE_RE = re.compile(r'src="(/kit/\d+/(?:image|pic/\d+)/[^"]*)"', re.I)
 COMMS_CARD_RE = re.compile(r'<div class="card">(.*?)</div>', re.I | re.S)
@@ -716,8 +712,13 @@ def main():
 
     while total is None or offset < total:
         page = get_page(offset)
-        total = page["total"]
-        for chart in page["results"]:
+        total = page.get("total")
+        if total is None:
+            total = page.get("totalCount") or page.get("count") or 0
+        results = page.get("results")
+        if results is None:
+            results = page.get("maps") or page.get("data") or []
+        for chart in results:
             if chart.get("uploader") != UPLOADER:
                 continue
             song_key = f"{normalize(chart.get('title'))}|{normalize(chart.get('artist'))}"
@@ -769,7 +770,7 @@ def main():
     charts.sort(key=lambda chart: (chart["submissionDate"] or "", chart["title"].lower()), reverse=True)
     OUT.parent.mkdir(parents=True, exist_ok=True)
     output = {
-        "generatedAt": datetime.utcnow().isoformat(timespec="seconds") + "Z",
+        "generatedAt": datetime.now(timezone.utc).isoformat(timespec='seconds').replace('+00:00','Z'),
         "uploader": UPLOADER,
         "count": len(charts),
         "pricingNote": "Rough estimate from ParaCommsDB chartingTime (API): selected difficulty uses Expert when available, otherwise the highest available difficulty. $15 base when selected mapping time is under 45 minutes, otherwise $20 base, plus $2 per extra difficulty, plus $2 service fee, plus max($2, 10-minute-rounded selected time). Matched albums with 6+ songs use a $10 base instead of $15/$20. 6-song album discount applied when the gallery contains 6+ matched charts from the same album.",
@@ -780,7 +781,7 @@ def main():
 
     mods = get_thunderstore_mods()
     mods_output = {
-        "generatedAt": datetime.utcnow().isoformat(timespec="seconds") + "Z",
+        "generatedAt": datetime.now(timezone.utc).isoformat(timespec='seconds').replace('+00:00','Z'),
         "owner": "alexfdr",
         "count": len(mods),
         "mods": mods,
@@ -813,7 +814,7 @@ def main():
         })
     kits.sort(key=lambda kit: (kit.get("uploadedAt") or "", kit.get("name", "").lower()), reverse=True)
     kits_output = {
-        "generatedAt": datetime.utcnow().isoformat(timespec="seconds") + "Z",
+        "generatedAt": datetime.now(timezone.utc).isoformat(timespec='seconds').replace('+00:00','Z'),
         "uploader": COMMS_USER,
         "count": len(kits),
         "kits": kits,
