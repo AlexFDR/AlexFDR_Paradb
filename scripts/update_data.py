@@ -799,15 +799,24 @@ def main():
             if not candidates:
                 continue
             canonical_video = (comms or {}).get("videoId")
-            video_id, candidate = next(
-                (item for item in candidates if item[0] == canonical_video),
-                candidates[0],
-            )
+            canonical_url = (comms or {}).get("videoUrl")
+            # ParaCommsDB's video_url is authoritative when the song matches;
+            # ParaDB descriptions can carry a stale preview link from another chart.
+            if canonical_video and canonical_url and canonical_video not in seen_videos:
+                video_id, candidate = canonical_video, canonical_url
+            elif candidates:
+                video_id, candidate = next(
+                    (item for item in candidates if item[0] == canonical_video),
+                    candidates[0],
+                )
+            else:
+                continue
             # Secondary YouTube links in a chart description are alternate clips of
             # the same song, not separate charts. Mark all of them as seen so no
             # duplicate cards or comms-only entries are created.
             for other_id, _ in candidates:
                 seen_videos.add(other_id)
+            seen_videos.add(video_id)
             seen_songs.add(song_key)
             key = f"{chart['id']}:{video_id}"
             if key in matches:
