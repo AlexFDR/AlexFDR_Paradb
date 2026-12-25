@@ -30,8 +30,12 @@ const REFRESH_COMMAND = 'updateupdateupdate';
 const REFRESH_REPO = 'AlexFDR/AlexFDR_Paradb';
 const REFRESH_WORKFLOW = 'pages.yml';
 const REFRESH_TOKEN_KEY = 'alexfdr_refresh_token';
-const UPDATING_STATUS_URL = `https://api.github.com/repos/${REFRESH_REPO}/actions/workflows/${REFRESH_WORKFLOW}/runs?status=in_progress&per_page=1`;
+const UPDATING_STATUS_URL = `https://api.github.com/repos/${REFRESH_REPO}/actions/workflows/${REFRESH_WORKFLOW}/runs?per_page=5`;
+const UPDATING_STATE_KEY = 'alexfdr_updating_state';
+const UPDATING_STATE_TTL = 10 * 60_000;
+const ACTIVE_RUN_STATUSES = new Set(['queued', 'in_progress', 'waiting', 'pending', 'requested']);
 let updatingEtag = '';
+let updatingCheckBucket = -1;
 let updatingCheckTimer = null;
 let manualUpdateUntil = 0;
 
@@ -567,31 +571,57 @@ function activeStatusEl() {
   return activePage === 'mods' ? modsStatus : activePage === 'kits' ? kitsStatus : statusEl;
 }
 
+function readUpdatingState() {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(UPDATING_STATE_KEY) || 'null');
+    return Boolean(saved && typeof saved.until === 'number' && saved.until > Date.now());
+  } catch {
+    return false;
+  }
+}
+
 function setUpdatingIndicator(active) {
   if (!updatingIndicator) return;
   updatingIndicator.hidden = !active;
+  try {
+    if (active) {
+      sessionStorage.setItem(UPDATING_STATE_KEY, JSON.stringify({ until: Date.now() + UPDATING_STATE_TTL }));
+    } else {
+      sessionStorage.removeItem(UPDATING_STATE_KEY);
+    }
+  } catch {
+    // Session storage can be unavailable in private browsing; state still works in-page.
+  }
 }
 
 async function checkSiteUpdating() {
+  // GitHub's API is CDN-cached for 60s. Rotating a cache-buster every 90s keeps
+  // responses fresh while still allowing ETag/304 revalidation within a bucket.
+  const bucket = Math.floor(Date.now() / 90_000);
+  if (bucket !== updatingCheckBucket) {
+    updatingCheckBucket = bucket;
+    updatingEtag = '';
+  }
+  const url = `${UPDATING_STATUS_URL}&_=${bucket}`;
   const headers = { Accept: 'application/vnd.github+json' };
   if (updatingEtag) headers['If-None-Match'] = updatingEtag;
   try {
-    const response = await fetch(UPDATING_STATUS_URL, { headers, cache: 'no-store' });
+    const response = await fetch(url, { headers, cache: 'no-store' });
     if (response.status === 304) {
       // Unchanged status; 304 responses do not count against GitHub's API quota.
       return;
     }
     if (!response.ok) {
-      setUpdatingIndicator(false);
+      // Keep the last known state on rate limits or errors instead of flickering off.
       return;
     }
     const etag = response.headers.get('ETag');
     if (etag) updatingEtag = etag;
     const payload = await response.json();
-    const running = Number(payload.total_count || 0) > 0;
+    const running = (payload.workflow_runs || []).some((run) => ACTIVE_RUN_STATUSES.has(run.status));
     setUpdatingIndicator(running || Date.now() < manualUpdateUntil);
   } catch {
-    setUpdatingIndicator(false);
+    // Keep the last known state on network failures.
   }
 }
 
@@ -607,7 +637,7 @@ function scheduleUpdatingCheck(immediate = false) {
     return;
   }
   const active = updatingIndicator && !updatingIndicator.hidden;
-  updatingCheckTimer = setTimeout(run, active ? 30_000 : 120_000);
+  updatingCheckTimer = setTimeout(run, active ? 60_000 : 150_000);
 }
 
 async function triggerRefresh() {
@@ -710,6 +740,7 @@ window.addEventListener('resize', positionAllPriceTooltips, { passive: true });
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) scheduleUpdatingCheck(true);
 });
+setUpdatingIndicator(readUpdatingState());
 scheduleUpdatingCheck(true);
 loadVideos();
 loadMods();
