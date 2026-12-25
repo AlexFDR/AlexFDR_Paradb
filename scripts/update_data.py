@@ -417,6 +417,33 @@ def comms_api_charts():
     return charts
 
 
+def youtube_id_from_html(markup):
+    """Find the first YouTube video ID linked in a chart description."""
+    text = markup or ""
+    parser = Links()
+    parser.feed(text)
+    for candidate in parser.urls + URL_RE.findall(text):
+        video_id = youtube_id(candidate.rstrip(".,);]"))
+        if video_id:
+            return video_id
+    return None
+
+
+def comms_chart_detail(chart_id):
+    """Fetch (and cache) a single ParaCommsDB chart record from the API."""
+    key = str(chart_id)
+    cached = cache_read("comms-detail", key)
+    if cached is not None:
+        return cached
+    try:
+        payload = fetch_json(f"{COMMS_API}{quote(key, safe='')}/")
+    except (HTTPError, URLError, TimeoutError, OSError, json.JSONDecodeError):
+        return None
+    cache_write("comms-detail", key, payload)
+    time.sleep(0.05)
+    return payload
+
+
 def comms_chart_list():
     """Return chart metadata from the ParaCommsDB API."""
     charts = []
@@ -435,6 +462,18 @@ def comms_chart_list():
         seen.add(chart_id)
         video_url = str(item.get("video_url") or "").strip()
         video_id = youtube_id(video_url)
+        if not video_id and not item.get("is_pack"):
+            # Some chart records omit video_url in list responses; the detail
+            # record (or its description) often still has the YouTube preview.
+            detail = comms_chart_detail(chart_id)
+            if detail:
+                if not video_url:
+                    video_url = str(detail.get("video_url") or "").strip()
+                    video_id = youtube_id(video_url)
+                if not video_id:
+                    video_id = youtube_id_from_html(detail.get("description_html") or "")
+                    if video_id and not video_url:
+                        video_url = f"https://www.youtube.com/watch?v={video_id}"
         charts.append({
             "id": chart_id,
             "title": item.get("title") or "",
@@ -482,20 +521,19 @@ def get_comms_charts(listings, charts_by_id, seen_songs, seen_videos):
         if chart.get("isPack"):
             continue
         video_id = chart.get("videoId")
-        if not video_id:
-            continue
         song_key = f"{normalize(chart['title'])}|{normalize(chart['artist'])}"
-        if song_key in seen_songs or video_id in seen_videos:
+        if song_key in seen_songs or (video_id and video_id in seen_videos):
             continue
         seen_songs.add(song_key)
-        seen_videos.add(video_id)
+        if video_id:
+            seen_videos.add(video_id)
 
-        charts_by_id[f"comms:{chart['id']}:{video_id}"] = {
+        charts_by_id[f"comms:{chart['id']}:{video_id or 'cover'}"] = {
             "id": chart["id"],
             "title": chart["title"],
             "artist": chart["artist"],
             "submissionDate": chart.get("submissionDate"),
-            "video": {"id": video_id, "url": chart.get("videoUrl")},
+            "video": {"id": video_id, "url": chart.get("videoUrl")} if video_id else None,
             "coverUrl": chart.get("coverUrl"),
             "chartUrl": chart["chartUrl"],
             "_priceEntry": price_entry_from_comms(chart),
@@ -642,6 +680,8 @@ def get_thunderstore_mods():
 
     mods = []
     for package in packages:
+        if package.get("is_deprecated"):
+            continue
         owner = str(package.get("owner") or "")
         if owner.casefold() != "alexfdr":
             continue
@@ -736,31 +776,54 @@ def main():
             if chart.get("uploader") != UPLOADER:
                 continue
             song_key = f"{normalize(chart.get('title'))}|{normalize(chart.get('artist'))}"
-            seen_songs.add(song_key)
+            if song_key in seen_songs:
+                continue
             parser = Links()
             parser.feed(chart.get("description") or "")
+            candidates = []
             for candidate in parser.urls + URL_RE.findall(chart.get("description") or ""):
                 candidate = candidate.rstrip(".,);]")
                 video_id = youtube_id(candidate)
-                if not video_id or video_id in seen_videos:
-                    continue
-                seen_videos.add(video_id)
-                key = f"{chart['id']}:{video_id}"
-                if key in matches:
-                    continue
-                comms = comms_by_song.get(song_key) or comms_by_video.get(video_id)
-                price_entry = comms_price_by_song.get(song_key) or comms_price_by_video.get(video_id)
-                matches[key] = {
-                    "id": chart["id"],
-                    "title": chart["title"],
-                    "artist": chart["artist"],
-                    "submissionDate": chart.get("submissionDate"),
-                    "video": {"id": video_id, "url": candidate},
-                    "coverUrl": (comms or {}).get("coverUrl") or cover_url(chart),
-                    "chartUrl": (comms or {}).get("chartUrl") or f"https://paradb.net/map/{chart['id']}",
-                    "_priceEntry": price_entry,
-                    "_album": (price_entry or {}).get("album") or (comms or {}).get("album") or "",
-                }
+                if video_id and all(item[0] != video_id for item in candidates):
+                    candidates.append((video_id, candidate))
+            comms = comms_by_song.get(song_key)
+            if comms is None:
+                comms = next((comms_by_video.get(vid) for vid, _ in candidates if comms_by_video.get(vid)), None)
+            if not candidates:
+                # ParaDB has no preview link; reuse the ParaCommsDB video if known
+                # so the song is not lost or blocked from appearing.
+                comms_video = (comms or {}).get("videoId")
+                comms_url = (comms or {}).get("videoUrl")
+                if comms_video and comms_url and comms_video not in seen_videos:
+                    candidates = [(comms_video, comms_url)]
+            if not candidates:
+                continue
+            canonical_video = (comms or {}).get("videoId")
+            video_id, candidate = next(
+                (item for item in candidates if item[0] == canonical_video),
+                candidates[0],
+            )
+            # Secondary YouTube links in a chart description are alternate clips of
+            # the same song, not separate charts. Mark all of them as seen so no
+            # duplicate cards or comms-only entries are created.
+            for other_id, _ in candidates:
+                seen_videos.add(other_id)
+            seen_songs.add(song_key)
+            key = f"{chart['id']}:{video_id}"
+            if key in matches:
+                continue
+            price_entry = comms_price_by_song.get(song_key) or comms_price_by_video.get(video_id)
+            matches[key] = {
+                "id": chart["id"],
+                "title": chart["title"],
+                "artist": chart["artist"],
+                "submissionDate": chart.get("submissionDate"),
+                "video": {"id": video_id, "url": candidate},
+                "coverUrl": (comms or {}).get("coverUrl") or cover_url(chart),
+                "chartUrl": (comms or {}).get("chartUrl") or f"https://paradb.net/map/{chart['id']}",
+                "_priceEntry": price_entry,
+                "_album": (price_entry or {}).get("album") or (comms or {}).get("album") or "",
+            }
         offset += LIMIT
 
     added_comms = get_comms_charts(comms_charts, matches, seen_songs, seen_videos)

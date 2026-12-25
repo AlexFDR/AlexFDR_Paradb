@@ -14,6 +14,7 @@ const pageTitle = document.querySelector('#page-title');
 const searchLabel = document.querySelector('#search-label');
 const search = document.querySelector('#search');
 const count = document.querySelector('#count');
+const updatingIndicator = document.querySelector('#updating-indicator');
 const howButton = document.querySelector('#how-button');
 const refreshDataButton = document.querySelector('#refresh-data-button');
 const infoDialog = document.querySelector('#info-dialog');
@@ -29,6 +30,10 @@ const REFRESH_COMMAND = 'updateupdateupdate';
 const REFRESH_REPO = 'AlexFDR/AlexFDR_Paradb';
 const REFRESH_WORKFLOW = 'pages.yml';
 const REFRESH_TOKEN_KEY = 'alexfdr_refresh_token';
+const UPDATING_STATUS_URL = `https://api.github.com/repos/${REFRESH_REPO}/actions/workflows/${REFRESH_WORKFLOW}/runs?status=in_progress&per_page=1`;
+let updatingEtag = '';
+let updatingCheckTimer = null;
+let manualUpdateUntil = 0;
 
 const IMAGE_HOSTS = new Set(['i.ytimg.com', 'paradb.net', 'paracommsdb.fencil.xyz', 'thunderstore.io']);
 
@@ -119,31 +124,42 @@ function createIframe(chart) {
 }
 
 function createVideoFacade(chart, video) {
-  const facade = document.createElement('button');
-  facade.type = 'button';
-  facade.className = 'video-facade';
-  facade.setAttribute('aria-label', `Play video preview for ${safeText(chart.artist)} — ${safeText(chart.title)}`);
+  const videoId = chart.video && chart.video.id;
+  const hasVideo = Boolean(videoId);
+  const facade = document.createElement(hasVideo ? 'button' : 'div');
+  facade.className = hasVideo ? 'video-facade' : 'video-facade video-facade-static';
+  if (hasVideo) {
+    facade.type = 'button';
+    facade.setAttribute('aria-label', `Play video preview for ${safeText(chart.artist)} — ${safeText(chart.title)}`);
+  }
 
   const coverUrl = safeCoverUrl(chart.coverUrl);
-  const youtubeThumb = (size) => `https://i.ytimg.com/vi/${encodeURIComponent(chart.video.id)}/${size}.jpg`;
-  const thumbnail = document.createElement('img');
-  thumbnail.src = coverUrl || youtubeThumb('hqdefault');
-  thumbnail.alt = '';
-  thumbnail.loading = 'lazy';
-  thumbnail.decoding = 'async';
-  thumbnail.addEventListener('error', () => {
-    if (!thumbnail.src.includes('/mqdefault.jpg')) {
-      thumbnail.src = youtubeThumb('mqdefault');
+  const youtubeThumb = (size) => `https://i.ytimg.com/vi/${encodeURIComponent(videoId)}/${size}.jpg`;
+  const thumbnailSrc = coverUrl || (hasVideo ? youtubeThumb('hqdefault') : null);
+  if (thumbnailSrc) {
+    const thumbnail = document.createElement('img');
+    thumbnail.src = thumbnailSrc;
+    thumbnail.alt = '';
+    thumbnail.loading = 'lazy';
+    thumbnail.decoding = 'async';
+    if (hasVideo) {
+      thumbnail.addEventListener('error', () => {
+        if (!thumbnail.src.includes('/mqdefault.jpg')) {
+          thumbnail.src = youtubeThumb('mqdefault');
+        }
+      }, { once: true });
     }
-  }, { once: true });
+    facade.append(thumbnail);
+  }
 
-  const play = document.createElement('span');
-  play.className = 'video-play';
-  play.setAttribute('aria-hidden', 'true');
-  play.textContent = '▶';
-
-  facade.append(thumbnail, play);
-  facade.addEventListener('click', () => video.replaceChildren(createIframe(chart)), { once: true });
+  if (hasVideo) {
+    const play = document.createElement('span');
+    play.className = 'video-play';
+    play.setAttribute('aria-hidden', 'true');
+    play.textContent = '▶';
+    facade.append(play);
+    facade.addEventListener('click', () => video.replaceChildren(createIframe(chart)), { once: true });
+  }
   video.append(facade);
 }
 
@@ -223,12 +239,15 @@ function renderVideos() {
     chartLink.target = '_blank';
     chartLink.rel = 'noreferrer';
     chartLink.textContent = 'View chart ↗';
-    const videoLink = document.createElement('a');
-    videoLink.href = chart.video.url;
-    videoLink.target = '_blank';
-    videoLink.rel = 'noreferrer';
-    videoLink.textContent = 'Open video ↗';
-    links.append(chartLink, videoLink);
+    links.append(chartLink);
+    if (chart.video && chart.video.url) {
+      const videoLink = document.createElement('a');
+      videoLink.href = chart.video.url;
+      videoLink.target = '_blank';
+      videoLink.rel = 'noreferrer';
+      videoLink.textContent = 'Open video ↗';
+      links.append(videoLink);
+    }
     body.append(artist, titleRow, meta, links);
     card.append(video, body);
     appendGalleryCard(gallery, card);
@@ -256,7 +275,7 @@ async function loadVideos() {
 
 function renderMods() {
   const needle = search.value.trim().toLocaleLowerCase();
-  const shown = mods.filter((mod) => `${mod.name} ${mod.owner} ${mod.description} ${(mod.categories || []).join(' ')}`.toLocaleLowerCase().includes(needle));
+  const shown = mods.filter((mod) => !mod.isDeprecated && `${mod.name} ${mod.owner} ${mod.description} ${(mod.categories || []).join(' ')}`.toLocaleLowerCase().includes(needle));
   if (activePage === 'mods') count.textContent = `${shown.length} ${shown.length === 1 ? 'mod' : 'mods'}`;
   modsGallery.replaceChildren();
   modsStatus.textContent = shown.length ? '' : 'No mods match that search.';
@@ -548,6 +567,49 @@ function activeStatusEl() {
   return activePage === 'mods' ? modsStatus : activePage === 'kits' ? kitsStatus : statusEl;
 }
 
+function setUpdatingIndicator(active) {
+  if (!updatingIndicator) return;
+  updatingIndicator.hidden = !active;
+}
+
+async function checkSiteUpdating() {
+  const headers = { Accept: 'application/vnd.github+json' };
+  if (updatingEtag) headers['If-None-Match'] = updatingEtag;
+  try {
+    const response = await fetch(UPDATING_STATUS_URL, { headers, cache: 'no-store' });
+    if (response.status === 304) {
+      // Unchanged status; 304 responses do not count against GitHub's API quota.
+      return;
+    }
+    if (!response.ok) {
+      setUpdatingIndicator(false);
+      return;
+    }
+    const etag = response.headers.get('ETag');
+    if (etag) updatingEtag = etag;
+    const payload = await response.json();
+    const running = Number(payload.total_count || 0) > 0;
+    setUpdatingIndicator(running || Date.now() < manualUpdateUntil);
+  } catch {
+    setUpdatingIndicator(false);
+  }
+}
+
+function scheduleUpdatingCheck(immediate = false) {
+  if (updatingCheckTimer) clearTimeout(updatingCheckTimer);
+  const run = async () => {
+    updatingCheckTimer = null;
+    if (!document.hidden) await checkSiteUpdating();
+    scheduleUpdatingCheck();
+  };
+  if (immediate) {
+    void run();
+    return;
+  }
+  const active = updatingIndicator && !updatingIndicator.hidden;
+  updatingCheckTimer = setTimeout(run, active ? 30_000 : 120_000);
+}
+
 async function triggerRefresh() {
   if (!refreshDataButton || refreshInFlight) return;
   const statusTarget = activeStatusEl();
@@ -582,6 +644,9 @@ async function triggerRefresh() {
       body: JSON.stringify({ ref: 'main' }),
     });
     if (response.status === 204) {
+      manualUpdateUntil = Date.now() + 30_000;
+      setUpdatingIndicator(true);
+      scheduleUpdatingCheck(true);
       statusTarget.className = 'status';
       statusTarget.textContent = 'Refresh triggered. GitHub Actions is updating data; reload in a minute or two.';
       return;
@@ -642,6 +707,10 @@ infoDialog.addEventListener('click', (event) => {
   if (event.target === infoDialog) infoDialog.close();
 });
 window.addEventListener('resize', positionAllPriceTooltips, { passive: true });
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) scheduleUpdatingCheck(true);
+});
+scheduleUpdatingCheck(true);
 loadVideos();
 loadMods();
 loadKits();

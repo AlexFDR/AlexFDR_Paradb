@@ -19,8 +19,8 @@
     <link rel="preconnect" href="https://paracommsdb.fencil.xyz" />
     <link rel="preconnect" href="https://thunderstore.io" />
     <link rel="stylesheet" href="assets/vendor/bootstrap.min.css?v=5" />
-    <link rel="stylesheet" href="styles.css?v=11" />
-    <script src="app.js?v=11" defer></script>
+    <link rel="stylesheet" href="styles.css?v=13" />
+    <script src="app.js?v=13" defer></script>
   </head>
   <body>
     <main class="shell container-fluid px-3 px-sm-4">
@@ -30,7 +30,10 @@
         </button>
         <div id="site-menu" class="collapse navbar-collapse">
           <div class="nav-primary d-flex flex-column flex-sm-row flex-wrap gap-2 w-100" aria-label="Gallery pages">
-            <button id="videos-tab" class="nav-main btn btn-sm is-active" type="button" aria-current="page">Videos</button>
+            <div class="videos-nav-group d-flex align-items-center gap-2">
+              <span id="updating-indicator" class="updating-indicator" role="status" aria-label="Site is updating" title="Site is updating" hidden></span>
+              <button id="videos-tab" class="nav-main btn btn-sm is-active" type="button" aria-current="page">Videos</button>
+            </div>
             <button id="kits-tab" class="nav-main btn btn-sm" type="button">Kits</button>
             <button id="mods-tab" class="nav-main btn btn-sm" type="button">Mods</button>
           </div>
