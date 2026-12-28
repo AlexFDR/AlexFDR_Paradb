@@ -839,10 +839,13 @@ function drawPriceBreakdownCanvas(lines, title = currentPriceTitle) {
   ctx.fill();
   ctx.clip();
 
+  ctx.fillStyle = '#3c0a0f';
+  ctx.fillRect(0, 0, width, titleHeight);
+
   const bandTop = height - totalHeight;
   const band = ctx.createLinearGradient(0, bandTop, width, height);
-  band.addColorStop(0, '#781b22');
-  band.addColorStop(1, '#3b090d');
+  band.addColorStop(0, '#590e14');
+  band.addColorStop(1, '#470b10');
   ctx.fillStyle = band;
   ctx.fillRect(0, bandTop, width, totalHeight);
 
