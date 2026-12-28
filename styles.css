@@ -129,7 +129,7 @@ h2 { margin: 0; font-size: 1.32rem; letter-spacing: -.035em; }
   .toolbar .count { grid-column: 1 / -1; grid-row: 3; }
 }
 .toolbar-actions { display: flex; gap: .5rem; align-items: stretch; flex-wrap: wrap; }
-.refresh-data-button[hidden] { display: none !important; }
+.refresh-data-button[hidden], .pricing-button[hidden] { display: none !important; }
 .count, footer, .date, .artist, .price-estimate, .price-tooltip, .mod-tag, .tooltip-line {
   font-family: 'DM Mono', ui-monospace, monospace;
 }

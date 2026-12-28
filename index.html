@@ -19,8 +19,8 @@
     <link rel="preconnect" href="https://paracommsdb.fencil.xyz" />
     <link rel="preconnect" href="https://thunderstore.io" />
     <link rel="stylesheet" href="assets/vendor/bootstrap.min.css?v=5" />
-    <link rel="stylesheet" href="styles.css?v=16" />
-    <script src="app.js?v=16" defer></script>
+    <link rel="stylesheet" href="styles.css?v=17" />
+    <script src="app.js?v=17" defer></script>
   </head>
   <body>
     <main class="shell container-fluid px-3 px-sm-4">
@@ -53,6 +53,7 @@
           <input id="search" class="form-control" type="search" placeholder="Search the gallery..." autocomplete="off" />
           <p id="count" class="count small" aria-live="polite">Loading charts...</p>
           <div class="toolbar-actions">
+            <button id="pricing-button" class="btn btn-outline-light pricing-button" type="button" hidden>Pricing</button>
             <button id="refresh-data-button" class="btn btn-outline-light refresh-data-button" type="button" hidden>Refresh data</button>
             <button id="how-button" class="info-button btn" type="button" aria-haspopup="dialog" aria-controls="info-dialog">How does it work?</button>
           </div>
@@ -114,6 +115,7 @@
               <div class="price-actions">
                 <button id="price-reset" class="info-button btn" type="button">Reset</button>
                 <button id="price-copy" class="info-button btn" type="button">Copy breakdown</button>
+                <button id="price-download" class="info-button btn" type="button">Download PNG</button>
                 <span id="price-copy-status" class="price-copy-status small" aria-live="polite"></span>
               </div>
             </form>

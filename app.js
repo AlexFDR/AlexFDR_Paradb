@@ -17,6 +17,7 @@ const search = document.querySelector('#search');
 const count = document.querySelector('#count');
 const updatingIndicator = document.querySelector('#updating-indicator');
 const howButton = document.querySelector('#how-button');
+const pricingButton = document.querySelector('#pricing-button');
 const refreshDataButton = document.querySelector('#refresh-data-button');
 const infoDialog = document.querySelector('#info-dialog');
 const closeDialog = document.querySelector('#close-dialog');
@@ -34,6 +35,7 @@ const priceCopyStatus = document.querySelector('#price-copy-status');
 const priceBack = document.querySelector('#price-back');
 const priceReset = document.querySelector('#price-reset');
 const priceCopy = document.querySelector('#price-copy');
+const priceDownload = document.querySelector('#price-download');
 const DEFAULT_DIFFICULTY_NAMES = ['Expert', 'Hard', 'Medium', 'Easy', 'Expert+', 'Normal', 'Insane', 'Easy+', 'Hard+', 'Extra'];
 const DEFAULT_DIFFICULTY_TIMES = ['2:00', '0:30', '0:02'];
 let currentPriceLines = [];
@@ -710,6 +712,117 @@ function updatePricePreview() {
   }
 }
 
+function roundRectPath(ctx, x, y, width, height, radius) {
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.arcTo(x + width, y, x + width, y + height, radius);
+  ctx.arcTo(x + width, y + height, x, y + height, radius);
+  ctx.arcTo(x, y + height, x, y, radius);
+  ctx.arcTo(x, y, x + width, y, radius);
+  ctx.closePath();
+}
+
+function drawPriceLine(ctx, label, value, y, width, baseSize, weight, labelColor, valueColor) {
+  const padX = 22;
+  const available = width - padX * 2 - 20;
+  let size = baseSize;
+  ctx.font = `${weight} ${size}px 'DM Mono', ui-monospace, monospace`;
+  while (size > 10 && ctx.measureText(label).width + ctx.measureText(value || '').width > available) {
+    size -= 1;
+    ctx.font = `${weight} ${size}px 'DM Mono', ui-monospace, monospace`;
+  }
+  let left = label;
+  while (ctx.measureText(left).width + ctx.measureText(value || '').width > available && left.length > 4) {
+    left = `${left.slice(0, -2)}…`;
+  }
+  ctx.fillStyle = labelColor;
+  ctx.textAlign = 'left';
+  ctx.fillText(left, padX, y);
+  ctx.fillStyle = valueColor;
+  ctx.textAlign = 'right';
+  ctx.fillText(value || '', width - padX, y);
+}
+
+function drawPriceBreakdownCanvas(lines) {
+  const width = 663;
+  const scale = 2;
+  const topPad = 14;
+  const rowHeight = 41;
+  const totalHeight = 48;
+  const bodyRows = Math.max(0, lines.length - 1);
+  const height = topPad + bodyRows * rowHeight + 4 + totalHeight;
+  const canvas = document.createElement('canvas');
+  canvas.width = width * scale;
+  canvas.height = height * scale;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(scale, scale);
+  ctx.clearRect(0, 0, width, height);
+
+  ctx.save();
+  roundRectPath(ctx, 0.5, 0.5, width - 1, height - 1, 16);
+  ctx.fillStyle = '#270508';
+  ctx.fill();
+  ctx.clip();
+
+  const bandTop = height - totalHeight;
+  const band = ctx.createLinearGradient(0, bandTop, width, height);
+  band.addColorStop(0, '#781b22');
+  band.addColorStop(1, '#3b090d');
+  ctx.fillStyle = band;
+  ctx.fillRect(0, bandTop, width, totalHeight);
+  ctx.strokeStyle = '#8d2027';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(0, bandTop + 0.5);
+  ctx.lineTo(width, bandTop + 0.5);
+  ctx.stroke();
+
+  ctx.textBaseline = 'middle';
+  for (let index = 0; index < bodyRows; index += 1) {
+    const item = lines[index];
+    drawPriceLine(ctx, item.label, item.value, topPad + index * rowHeight + rowHeight / 2, width, 13, 500, '#d3aaa5', '#fff1ee');
+  }
+  const total = lines[lines.length - 1];
+  drawPriceLine(ctx, total.label, total.value, bandTop + totalHeight / 2, width, 14, 700, '#fff6f2', '#fff6f2');
+  ctx.restore();
+
+  roundRectPath(ctx, 0.5, 0.5, width - 1, height - 1, 16);
+  ctx.strokeStyle = '#5a151b';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  return canvas;
+}
+
+function downloadPricePng() {
+  if (!currentPriceLines.length) return;
+  try {
+    const canvas = drawPriceBreakdownCanvas(currentPriceLines);
+    canvas.toBlob((blob) => {
+      if (!blob) {
+        priceCopyStatus.textContent = 'Could not create PNG.';
+        return;
+      }
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'price-breakdown.png';
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      priceCopyStatus.textContent = 'PNG downloaded!';
+    }, 'image/png');
+  } catch (error) {
+    priceCopyStatus.textContent = 'Could not create PNG.';
+    console.error(error);
+  }
+}
+
+function syncPricingButton() {
+  if (!pricingButton) return;
+  pricingButton.hidden = !search.value.includes('$');
+}
+
 function syncPriceRowCount() {
   const count = Number(priceDifficultyCount.value);
   if (!Number.isInteger(count) || count < 1 || count > 10) {
@@ -798,6 +911,8 @@ priceBase.addEventListener('input', updatePricePreview);
 priceFee.addEventListener('input', updatePricePreview);
 priceDifficultyCount.addEventListener('change', syncPriceRowCount);
 priceReset.addEventListener('click', resetPriceBuilder);
+priceDownload.addEventListener('click', downloadPricePng);
+pricingButton.addEventListener('click', () => { window.location.hash = '#price'; });
 priceCopy.addEventListener('click', async () => {
   const text = currentPriceLines.map((line) => line.value ? `${line.label}: ${line.value}` : line.label).join('\n');
   try {
@@ -983,6 +1098,7 @@ window.addEventListener('hashchange', syncHashPage);
 search.addEventListener('input', () => {
   const refreshMode = isRefreshCommand(search.value);
   syncRefreshButton();
+  syncPricingButton();
   if (refreshMode) {
     const label = activePage === 'mods' ? 'mods' : activePage === 'kits' ? 'kits' : 'charts';
     const total = activePage === 'mods' ? mods.length : activePage === 'kits' ? kits.length : charts.length;
@@ -1004,6 +1120,7 @@ search.addEventListener('keydown', (event) => {
 });
 refreshDataButton?.addEventListener('click', () => { triggerRefresh(); });
 syncRefreshButton();
+syncPricingButton();
 howButton.addEventListener('click', () => infoDialog.showModal());
 closeDialog.addEventListener('click', () => infoDialog.close());
 infoDialog.addEventListener('click', (event) => {
