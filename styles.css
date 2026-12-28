@@ -360,6 +360,75 @@ footer { border-top: 1px solid var(--panel-edge); color: var(--muted); font-size
 .example-total { border-bottom: 0; background: linear-gradient(90deg, #651017, #3b090d); }
 .example-total span, .example-total strong { color: #fff6f2; font-weight: 700; }
 
+/* Custom price builder (#price) */
+.price-panel, .price-preview-sticky {
+  border: 1px solid var(--panel-edge);
+  border-radius: 13px;
+  background: rgba(38, 6, 7, .88);
+  box-shadow: 0 12px 32px #09010288;
+  padding: 1.25rem;
+}
+.price-preview-sticky { position: sticky; top: 1rem; }
+.price-panel-head { display: flex; align-items: center; justify-content: space-between; gap: .75rem; flex-wrap: wrap; margin-bottom: .5rem; }
+.price-panel-head h2 { color: #fff2ef; font-size: 1.32rem; }
+.price-panel-hint { color: var(--muted); margin: 0 0 1.15rem; }
+.price-field-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .65rem; margin-bottom: 1.15rem; }
+.price-field-row .form-label { color: var(--muted); margin-bottom: .35rem; }
+.price-field-row input.form-control { padding: .6rem .7rem; font-family: 'DM Mono', ui-monospace, monospace; font-size: .82rem; }
+.price-difficulty-header, .price-difficulty-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr) auto;
+  gap: .55rem;
+  align-items: center;
+}
+.price-difficulty-header {
+  margin-bottom: .45rem;
+  color: var(--muted);
+  font-family: 'DM Mono', ui-monospace, monospace;
+  font-size: .62rem;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+}
+.price-difficulty-header span:last-child { text-align: center; }
+.price-difficulties { display: flex; flex-direction: column; gap: .45rem; }
+.price-difficulty-row {
+  border: 1px solid #5b141a;
+  border-radius: 9px;
+  background: #1d0406;
+  padding: .45rem .55rem;
+}
+.price-difficulty-row input.form-control { padding: .45rem .6rem; font-family: 'DM Mono', ui-monospace, monospace; font-size: .78rem; }
+.price-difficulty-row.is-free { opacity: .68; }
+.price-difficulty-row.is-free input[type="text"] { text-decoration: line-through; }
+.price-free-toggle { display: flex; align-items: center; justify-content: center; gap: .3rem; color: var(--muted); font-size: .68rem; white-space: nowrap; cursor: pointer; }
+.price-free-toggle .form-check-input { margin: 0; cursor: pointer; border-color: #8d3036; background-color: #260608; }
+.price-free-toggle .form-check-input:checked { background-color: var(--accent-dark); border-color: var(--accent); }
+.price-free-toggle .form-check-input:focus { box-shadow: 0 0 0 .2rem #ff302833; border-color: var(--accent); }
+.price-error { color: #ff9a93; margin: .85rem 0 0; font-family: 'DM Mono', ui-monospace, monospace; }
+.price-actions { display: flex; align-items: center; gap: .55rem; flex-wrap: wrap; margin-top: 1.2rem; }
+.price-actions .info-button { font-size: .75rem; padding: .55rem .85rem; }
+.price-copy-status { color: var(--muted); }
+.price-preview-title { margin: 0 0 .9rem; color: var(--muted); font: 600 .68rem/1.2 'DM Mono', ui-monospace, monospace; letter-spacing: .08em; text-transform: uppercase; }
+.price-builder-card { max-width: 420px; }
+.price-builder-card .card-body { border-radius: 12px; }
+.price-builder-card .card-meta { margin-bottom: 0; }
+.price-preview-breakdown { margin-top: 1.15rem; }
+.price-preview-breakdown .example-breakdown { margin: .55rem 0 0; }
+.price-preview-breakdown .example-row { font-family: 'DM Mono', ui-monospace, monospace; font-size: .68rem; }
+.price-note { margin: .9rem 0 0; color: var(--muted); font-size: .68rem; line-height: 1.5; }
+
+@media (max-width: 560px) {
+  .price-field-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .price-field-row > div:last-child { grid-column: 1 / -1; }
+  .price-difficulty-header { display: none; }
+  .price-difficulty-row { grid-template-columns: minmax(0, 1fr) minmax(0, .9fr) auto; }
+  .price-builder-card { max-width: none; }
+}
+@media (max-width: 400px) {
+  .price-difficulty-row { grid-template-columns: minmax(0, 1fr); }
+  .price-free-toggle { justify-content: flex-start; }
+}
+
 @media (max-width: 560px) {
   .example-row { align-items: flex-start; flex-direction: column; gap: .25rem; }
   .example-row strong { text-align: left; }

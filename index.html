@@ -19,8 +19,8 @@
     <link rel="preconnect" href="https://paracommsdb.fencil.xyz" />
     <link rel="preconnect" href="https://thunderstore.io" />
     <link rel="stylesheet" href="assets/vendor/bootstrap.min.css?v=5" />
-    <link rel="stylesheet" href="styles.css?v=14" />
-    <script src="app.js?v=14" defer></script>
+    <link rel="stylesheet" href="styles.css?v=15" />
+    <script src="app.js?v=15" defer></script>
   </head>
   <body>
     <main class="shell container-fluid px-3 px-sm-4">
@@ -69,6 +69,48 @@
       <section id="mods-page" class="page-section" aria-label="Mods" hidden>
         <section id="mods-gallery" class="gallery row row-cols-1 row-cols-sm-2 row-cols-xl-3 g-3 g-md-4 pb-3" aria-label="AlexFDR Thunderstore mods"></section>
         <section id="mods-status" class="status small" aria-live="polite"></section>
+      </section>
+      <section id="price-page" class="page-section" aria-label="Custom price builder" hidden>
+        <div class="price-builder row g-4">
+          <div class="col-12 col-lg-6">
+            <form id="price-form" class="price-panel" novalidate>
+              <div class="price-panel-head">
+                <h2>Build a custom estimate</h2>
+                <button id="price-back" class="nav-main btn btn-sm" type="button">&larr; Back to gallery</button>
+              </div>
+              <p class="price-panel-hint small">Set your own base, fee, difficulty times, and free difficulties to preview a card like the estimates on the gallery.</p>
+              <div class="price-field-row">
+                <div>
+                  <label class="form-label small" for="price-base">Base price ($)</label>
+                  <input id="price-base" class="form-control" type="number" min="0" max="9999" step="1" value="20" />
+                </div>
+                <div>
+                  <label class="form-label small" for="price-fee">Service fee ($)</label>
+                  <input id="price-fee" class="form-control" type="number" min="0" max="9999" step="1" value="2" />
+                </div>
+                <div>
+                  <label class="form-label small" for="price-difficulty-count">Difficulties</label>
+                  <input id="price-difficulty-count" class="form-control" type="number" min="1" max="10" step="1" value="3" />
+                </div>
+              </div>
+              <div class="price-difficulty-header small">
+                <span>Difficulty</span>
+                <span>Time (hours:minutes)</span>
+                <span>Free</span>
+              </div>
+              <div id="price-difficulties" class="price-difficulties"></div>
+              <p id="price-error" class="price-error small" role="alert" hidden></p>
+              <div class="price-actions">
+                <button id="price-reset" class="info-button btn" type="button">Reset</button>
+                <button id="price-copy" class="info-button btn" type="button">Copy breakdown</button>
+                <span id="price-copy-status" class="price-copy-status small" aria-live="polite"></span>
+              </div>
+            </form>
+          </div>
+          <div class="col-12 col-lg-6">
+            <div id="price-preview" class="price-preview"></div>
+          </div>
+        </div>
       </section>
             <footer class="d-flex flex-column flex-md-row justify-content-between gap-2 py-3 small">
         <span>Chart data from <a href="https://paradb.net" target="_blank" rel="noreferrer">ParaDB</a> and <a href="https://paracommsdb.fencil.xyz/u/AlexFDR/" target="_blank" rel="noreferrer">ParaCommsDB</a></span>

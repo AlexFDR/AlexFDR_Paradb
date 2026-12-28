@@ -11,6 +11,7 @@ const videosTab = document.querySelector('#videos-tab');
 const modsTab = document.querySelector('#mods-tab');
 const kitsTab = document.querySelector('#kits-tab');
 const pageTitle = document.querySelector('#page-title');
+const toolbar = document.querySelector('.toolbar');
 const searchLabel = document.querySelector('#search-label');
 const search = document.querySelector('#search');
 const count = document.querySelector('#count');
@@ -21,6 +22,21 @@ const infoDialog = document.querySelector('#info-dialog');
 const closeDialog = document.querySelector('#close-dialog');
 const menuToggle = document.querySelector('#menu-toggle');
 const siteMenu = document.querySelector('#site-menu');
+const pricePage = document.querySelector('#price-page');
+const priceForm = document.querySelector('#price-form');
+const priceBase = document.querySelector('#price-base');
+const priceFee = document.querySelector('#price-fee');
+const priceDifficultyCount = document.querySelector('#price-difficulty-count');
+const priceDifficulties = document.querySelector('#price-difficulties');
+const pricePreview = document.querySelector('#price-preview');
+const priceError = document.querySelector('#price-error');
+const priceCopyStatus = document.querySelector('#price-copy-status');
+const priceBack = document.querySelector('#price-back');
+const priceReset = document.querySelector('#price-reset');
+const priceCopy = document.querySelector('#price-copy');
+const DEFAULT_DIFFICULTY_NAMES = ['Expert', 'Hard', 'Medium', 'Easy', 'Expert+', 'Normal', 'Insane', 'Easy+', 'Hard+', 'Extra'];
+const DEFAULT_DIFFICULTY_TIMES = ['2:00', '0:30', '0:02'];
+let currentPriceLines = [];
 let charts = [];
 let mods = [];
 let kits = [];
@@ -56,9 +72,9 @@ function formatMoney(value) {
   return `$${Math.round(Number(value || 0))}`;
 }
 
-function estimateTooltipItems(estimate, unavailableReason) {
+function estimateTooltipItems(estimate) {
   if (!estimate) {
-    return [{ label: 'Estimate unavailable', value: unavailableReason || 'No matching local chart file was found.' }];
+    return [{ label: 'Estimate Unavailable' }];
   }
   const otherCount = Number(estimate.otherDifficultyCount || 0);
   return [
@@ -76,6 +92,51 @@ function estimateTooltipItems(estimate, unavailableReason) {
     },
     { label: 'Total', value: formatMoney(estimate.total), total: true },
   ];
+}
+
+function createEstimateBadge(estimateData, tooltipLines) {
+  const estimate = document.createElement('span');
+  estimate.className = estimateData ? 'price-estimate' : 'price-estimate missing';
+  estimate.tabIndex = 0;
+  estimate.textContent = estimateData ? `~${formatMoney(estimateData.total)} estimate` : 'Estimate Unavailable';
+  estimate.setAttribute('aria-label', tooltipLines.map((line) => line.value ? `${line.label}: ${line.value}` : line.label).join('. '));
+  estimate.addEventListener('mouseenter', () => positionPriceTooltip(estimate));
+  estimate.addEventListener('focus', () => positionPriceTooltip(estimate));
+  const tooltipText = document.createElement('span');
+  tooltipText.className = 'price-tooltip';
+  tooltipText.setAttribute('role', 'tooltip');
+  for (const item of tooltipLines) {
+    const line = document.createElement('span');
+    line.className = item.total ? 'tooltip-line tooltip-total' : 'tooltip-line';
+    const label = document.createElement('span');
+    label.textContent = item.label;
+    line.append(label);
+    if (item.value) {
+      const value = document.createElement('strong');
+      value.textContent = item.value;
+      line.append(value);
+    }
+    tooltipText.append(line);
+  }
+  estimate.append(tooltipText);
+  return estimate;
+}
+
+function appendBreakdownLines(container, lines) {
+  container.replaceChildren();
+  for (const item of lines) {
+    const row = document.createElement('div');
+    row.className = item.total ? 'example-row example-total' : 'example-row';
+    const label = document.createElement('span');
+    label.textContent = item.label;
+    row.append(label);
+    if (item.value) {
+      const value = document.createElement('strong');
+      value.textContent = item.value;
+      row.append(value);
+    }
+    container.append(row);
+  }
 }
 
 function safeImageUrl(value) {
@@ -212,28 +273,7 @@ function renderVideos() {
     meta.append(date);
 
     const estimateData = chart.priceEstimate || chart.estimate || null;
-    const estimate = document.createElement('span');
-    estimate.className = estimateData ? 'price-estimate' : 'price-estimate missing';
-    estimate.tabIndex = 0;
-    estimate.textContent = estimateData ? `~${formatMoney(estimateData.total)} estimate` : 'Estimate unavailable';
-    const tooltipLines = estimateTooltipItems(estimateData, chart.estimateUnavailableReason);
-    estimate.setAttribute('aria-label', tooltipLines.map((line) => `${line.label}: ${line.value}`).join('. '));
-    estimate.addEventListener('mouseenter', () => positionPriceTooltip(estimate));
-    estimate.addEventListener('focus', () => positionPriceTooltip(estimate));
-    const tooltipText = document.createElement('span');
-    tooltipText.className = 'price-tooltip';
-    tooltipText.setAttribute('role', 'tooltip');
-    for (const item of tooltipLines) {
-      const line = document.createElement('span');
-      line.className = item.total ? 'tooltip-line tooltip-total' : 'tooltip-line';
-      const label = document.createElement('span');
-      label.textContent = item.label;
-      const value = document.createElement('strong');
-      value.textContent = item.value;
-      line.append(label, value);
-      tooltipText.append(line);
-    }
-    estimate.append(tooltipText);
+    const estimate = createEstimateBadge(estimateData, estimateTooltipItems(estimateData));
     meta.append(estimate);
 
     const links = document.createElement('div');
@@ -495,27 +535,238 @@ async function loadKits() {
   }
 }
 
+const PRICE_ROW_DEFAULTS = [
+  { label: 'Expert', time: '2:00', free: false },
+  { label: 'Hard', time: '0:30', free: false },
+  { label: 'Medium', time: '0:02', free: false },
+];
+let priceRows = [];
+
+function parseHoursMinutes(raw) {
+  const text = String(raw ?? '').trim();
+  if (!text) return null;
+  const parts = /^(\d{1,3}):([0-5]\d)$/.exec(text);
+  if (parts) return Number(parts[1]) * 60 + Number(parts[2]);
+  if (/^\d{1,4}$/.test(text)) return Number(text);
+  return null;
+}
+
+function formatHoursMinutes(minutes) {
+  return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`;
+}
+
+function renderPriceRows(count, previous = []) {
+  const rows = [];
+  priceDifficulties.replaceChildren();
+  for (let index = 0; index < count; index += 1) {
+    const saved = previous[index] || {};
+    const row = document.createElement('div');
+    row.className = 'price-difficulty-row';
+
+    const nameInput = document.createElement('input');
+    nameInput.className = 'form-control';
+    nameInput.type = 'text';
+    nameInput.maxLength = 28;
+    nameInput.setAttribute('aria-label', `Difficulty ${index + 1} name`);
+    nameInput.value = saved.label ?? (PRICE_ROW_DEFAULTS[index]?.label || DEFAULT_DIFFICULTY_NAMES[index] || `Difficulty ${index + 1}`);
+
+    const timeInput = document.createElement('input');
+    timeInput.className = 'form-control';
+    timeInput.type = 'text';
+    timeInput.inputMode = 'numeric';
+    timeInput.placeholder = '0:00';
+    timeInput.setAttribute('aria-label', `Difficulty ${index + 1} time in hours:minutes`);
+    timeInput.value = saved.time ?? (PRICE_ROW_DEFAULTS[index]?.time || '0:00');
+
+    const freeLabel = document.createElement('label');
+    freeLabel.className = 'price-free-toggle';
+    const freeInput = document.createElement('input');
+    freeInput.className = 'form-check-input';
+    freeInput.type = 'checkbox';
+    freeInput.checked = Boolean(saved.free);
+    const freeText = document.createElement('span');
+    freeText.textContent = 'Free';
+    freeLabel.append(freeInput, freeText);
+
+    const syncFree = () => {
+      timeInput.disabled = freeInput.checked;
+      row.classList.toggle('is-free', freeInput.checked);
+      freeInput.setAttribute('aria-label', `Make ${nameInput.value || `difficulty ${index + 1}`} free`);
+    };
+    syncFree();
+    freeInput.addEventListener('change', () => { syncFree(); updatePricePreview(); });
+    nameInput.addEventListener('input', () => { syncFree(); updatePricePreview(); });
+    timeInput.addEventListener('input', updatePricePreview);
+
+    row.append(nameInput, timeInput, freeLabel);
+    priceDifficulties.append(row);
+    rows.push({ label: nameInput, time: timeInput, free: freeInput });
+  }
+  return rows;
+}
+
+function readPriceConfig() {
+  const base = Number(priceBase.value);
+  const fee = Number(priceFee.value);
+  const count = Number(priceDifficultyCount.value);
+  if (priceBase.value.trim() === '' || !Number.isFinite(base) || base < 0) throw new Error('Enter a valid base price.');
+  if (priceFee.value.trim() === '' || !Number.isFinite(fee) || fee < 0) throw new Error('Enter a valid service fee.');
+  if (!Number.isInteger(count) || count < 1 || count > 10) throw new Error('Choose between 1 and 10 difficulties.');
+  const difficulties = priceRows.map((row, index) => {
+    const label = row.label.value.trim() || `Difficulty ${index + 1}`;
+    if (row.free.checked) return { label, free: true, minutes: 0 };
+    const minutes = parseHoursMinutes(row.time.value);
+    if (minutes === null) throw new Error(`Enter a time in hours:minutes for ${label} (for example 2:05), or mark it Free.`);
+    return { label, free: false, minutes };
+  });
+  return { base, fee, difficulties };
+}
+
+function calculateCustomEstimate(config) {
+  const totalBase = config.base + config.fee;
+  const lines = [{ label: 'Base + service fee', value: `${formatMoney(config.base)} + ${formatMoney(config.fee)} = ${formatMoney(totalBase)}` }];
+  let total = totalBase;
+  let primaryUsed = false;
+  for (const diff of config.difficulties) {
+    if (diff.free) {
+      lines.push({ label: `${diff.label} · Free`, value: 'Free = $0' });
+      continue;
+    }
+    const roundedMinutes = Math.floor(diff.minutes / 10 + 0.5) * 10;
+    const rate = primaryUsed ? 2 : 1;
+    primaryUsed = true;
+    const rawCost = (roundedMinutes / 10) * rate;
+    const cost = Math.max(2, rawCost);
+    total += cost;
+    const calc = rawCost < 2
+      ? `${diff.minutes} min = min ${formatMoney(cost)}`
+      : `${roundedMinutes} min × $${rate}/10 min = ${formatMoney(cost)}`;
+    lines.push({ label: `${diff.label} · ${formatHoursMinutes(diff.minutes)}`, value: calc });
+  }
+  lines.push({ label: 'Total', value: formatMoney(total), total: true });
+  return { total, lines };
+}
+
+function updatePricePreview() {
+  try {
+    const config = readPriceConfig();
+    const result = calculateCustomEstimate(config);
+    currentPriceLines = result.lines;
+    priceError.hidden = true;
+    pricePreview.replaceChildren();
+
+    const wrapper = document.createElement('div');
+    wrapper.className = 'price-preview-sticky';
+    const heading = document.createElement('p');
+    heading.className = 'price-preview-title';
+    heading.textContent = 'Card preview';
+
+    const card = document.createElement('article');
+    card.className = 'card h-100 w-100 price-builder-card';
+    const body = document.createElement('div');
+    body.className = 'card-body';
+    const artist = document.createElement('p');
+    artist.className = 'artist';
+    artist.textContent = 'Custom estimate';
+    const titleRow = document.createElement('div');
+    titleRow.className = 'title-row';
+    const title = document.createElement('h2');
+    title.textContent = 'Your custom chart';
+    const date = document.createElement('span');
+    date.className = 'date';
+    date.textContent = 'Preview';
+    titleRow.append(title, date);
+    const meta = document.createElement('div');
+    meta.className = 'card-meta';
+    const badge = createEstimateBadge({ total: result.total }, result.lines);
+    meta.append(badge);
+    body.append(artist, titleRow, meta);
+    card.append(body);
+    wrapper.append(heading, card);
+
+    const breakdown = document.createElement('div');
+    breakdown.className = 'price-preview-breakdown';
+    const breakdownTitle = document.createElement('p');
+    breakdownTitle.className = 'price-preview-title';
+    breakdownTitle.textContent = 'Breakdown';
+    const table = document.createElement('div');
+    table.className = 'example-breakdown';
+    appendBreakdownLines(table, result.lines);
+    breakdown.append(breakdownTitle, table);
+
+    const note = document.createElement('p');
+    note.className = 'price-note';
+    note.textContent = 'First paid difficulty uses $1 per 10 minutes; extra paid difficulties use $2 per 10 minutes, with a $2 minimum each. Times are rounded to the nearest 10 minutes. Free difficulties add $0.';
+
+    wrapper.append(breakdown, note);
+    pricePreview.append(wrapper);
+    positionPriceTooltip(badge);
+  } catch (error) {
+    currentPriceLines = [];
+    priceError.textContent = error.message;
+    priceError.hidden = false;
+  }
+}
+
+function syncPriceRowCount() {
+  const count = Number(priceDifficultyCount.value);
+  if (!Number.isInteger(count) || count < 1 || count > 10) {
+    priceError.textContent = 'Choose between 1 and 10 difficulties.';
+    priceError.hidden = false;
+    return;
+  }
+  const previous = priceRows.map((row) => ({ label: row.label.value, time: row.time.value, free: row.free.checked }));
+  priceRows = renderPriceRows(count, previous);
+  updatePricePreview();
+}
+
+function resetPriceBuilder() {
+  priceBase.value = '20';
+  priceFee.value = '2';
+  priceDifficultyCount.value = '3';
+  priceRows = renderPriceRows(3);
+  priceCopyStatus.textContent = '';
+  updatePricePreview();
+}
+
+function clearPriceHash() {
+  if (window.location.hash === '#price') {
+    history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+  }
+}
+
 function selectPage(page) {
   activePage = page;
   const showingVideos = page === 'videos';
   const showingMods = page === 'mods';
   const showingKits = page === 'kits';
-  document.title = showingMods
-    ? 'AlexFDR — Mods'
-    : showingKits
-      ? 'AlexFDR — Kits'
-      : 'AlexFDR — ParaDB Video Gallery';
+  const showingPrice = page === 'price';
+  document.title = showingPrice
+    ? 'AlexFDR — Price builder'
+    : showingMods
+      ? 'AlexFDR — Mods'
+      : showingKits
+        ? 'AlexFDR — Kits'
+        : 'AlexFDR — ParaDB Video Gallery';
   videosPage.hidden = !showingVideos;
   modsPage.hidden = !showingMods;
   kitsPage.hidden = !showingKits;
+  pricePage.hidden = !showingPrice;
+  toolbar.hidden = showingPrice;
   videosTab.classList.toggle('is-active', showingVideos);
   modsTab.classList.toggle('is-active', showingMods);
   kitsTab.classList.toggle('is-active', showingKits);
 
   for (const tab of [videosTab, modsTab, kitsTab]) tab.removeAttribute('aria-current');
-  (showingMods ? modsTab : showingKits ? kitsTab : videosTab).setAttribute('aria-current', 'page');
+  if (showingMods) modsTab.setAttribute('aria-current', 'page');
+  else if (showingKits) kitsTab.setAttribute('aria-current', 'page');
+  else if (showingVideos) videosTab.setAttribute('aria-current', 'page');
 
-  if (showingMods) {
+  if (showingPrice) {
+    pageTitle.textContent = 'Price builder';
+    if (!priceRows.length) resetPriceBuilder();
+    else updatePricePreview();
+  } else if (showingMods) {
     pageTitle.textContent = "AlexFDR's mods";
     searchLabel.textContent = 'Find a mod';
     search.placeholder = 'Search mods…';
@@ -536,9 +787,24 @@ function selectPage(page) {
   }
 }
 
-videosTab.addEventListener('click', () => selectPage('videos'));
-modsTab.addEventListener('click', () => selectPage('mods'));
-kitsTab.addEventListener('click', () => selectPage('kits'));
+videosTab.addEventListener('click', () => { clearPriceHash(); selectPage('videos'); });
+modsTab.addEventListener('click', () => { clearPriceHash(); selectPage('mods'); });
+kitsTab.addEventListener('click', () => { clearPriceHash(); selectPage('kits'); });
+priceBack.addEventListener('click', () => { clearPriceHash(); selectPage('videos'); });
+priceForm.addEventListener('submit', (event) => event.preventDefault());
+priceBase.addEventListener('input', updatePricePreview);
+priceFee.addEventListener('input', updatePricePreview);
+priceDifficultyCount.addEventListener('change', syncPriceRowCount);
+priceReset.addEventListener('click', resetPriceBuilder);
+priceCopy.addEventListener('click', async () => {
+  const text = currentPriceLines.map((line) => line.value ? `${line.label}: ${line.value}` : line.label).join('\n');
+  try {
+    await navigator.clipboard.writeText(text);
+    priceCopyStatus.textContent = 'Copied!';
+  } catch {
+    priceCopyStatus.textContent = 'Clipboard unavailable.';
+  }
+});
 
 function setMenuOpen(open) {
   menuToggle.setAttribute('aria-expanded', String(open));
@@ -702,8 +968,16 @@ async function triggerRefresh() {
   }
 }
 
-if (window.location.hash === '#mods') selectPage('mods');
-if (window.location.hash === '#kits') selectPage('kits');
+function syncHashPage() {
+  const hash = window.location.hash;
+  if (hash === '#price') selectPage('price');
+  else if (hash === '#mods') selectPage('mods');
+  else if (hash === '#kits') selectPage('kits');
+  else selectPage('videos');
+  if (hash === '#how' && !infoDialog.open) infoDialog.showModal();
+  else if (hash !== '#how' && infoDialog.open) infoDialog.close();
+}
+window.addEventListener('hashchange', syncHashPage);
 search.addEventListener('input', () => {
   const refreshMode = isRefreshCommand(search.value);
   syncRefreshButton();
@@ -729,9 +1003,6 @@ search.addEventListener('keydown', (event) => {
 refreshDataButton?.addEventListener('click', () => { triggerRefresh(); });
 syncRefreshButton();
 howButton.addEventListener('click', () => infoDialog.showModal());
-if (window.location.hash === '#how') {
-  infoDialog.showModal();
-}
 closeDialog.addEventListener('click', () => infoDialog.close());
 infoDialog.addEventListener('click', (event) => {
   if (event.target === infoDialog) infoDialog.close();
@@ -740,6 +1011,7 @@ window.addEventListener('resize', positionAllPriceTooltips, { passive: true });
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) scheduleUpdatingCheck(true);
 });
+syncHashPage();
 setUpdatingIndicator(readUpdatingState());
 scheduleUpdatingCheck(true);
 loadVideos();
