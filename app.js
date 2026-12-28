@@ -746,11 +746,10 @@ function drawPriceLine(ctx, label, value, y, width, baseSize, weight, labelColor
 function drawPriceBreakdownCanvas(lines) {
   const width = 663;
   const scale = 2;
-  const topPad = 14;
-  const rowHeight = 41;
+  const rowHeight = 47;
   const totalHeight = 48;
   const bodyRows = Math.max(0, lines.length - 1);
-  const height = topPad + bodyRows * rowHeight + 4 + totalHeight;
+  const height = bodyRows * rowHeight + totalHeight;
   const canvas = document.createElement('canvas');
   canvas.width = width * scale;
   canvas.height = height * scale;
@@ -770,20 +769,24 @@ function drawPriceBreakdownCanvas(lines) {
   band.addColorStop(1, '#3b090d');
   ctx.fillStyle = band;
   ctx.fillRect(0, bandTop, width, totalHeight);
-  ctx.strokeStyle = '#8d2027';
+
+  ctx.strokeStyle = '#5a151b';
   ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(0, bandTop + 0.5);
-  ctx.lineTo(width, bandTop + 0.5);
-  ctx.stroke();
+  for (let index = 0; index < bodyRows; index += 1) {
+    const y = (index + 1) * rowHeight - 0.5;
+    ctx.beginPath();
+    ctx.moveTo(2, y);
+    ctx.lineTo(width - 2, y);
+    ctx.stroke();
+  }
 
   ctx.textBaseline = 'middle';
   for (let index = 0; index < bodyRows; index += 1) {
     const item = lines[index];
-    drawPriceLine(ctx, item.label, item.value, topPad + index * rowHeight + rowHeight / 2, width, 13, 500, '#d3aaa5', '#fff1ee');
+    drawPriceLine(ctx, item.label, item.value, index * rowHeight + rowHeight / 2 + 3, width, 13, 500, '#d3aaa5', '#fff1ee');
   }
   const total = lines[lines.length - 1];
-  drawPriceLine(ctx, total.label, total.value, bandTop + totalHeight / 2, width, 14, 700, '#fff6f2', '#fff6f2');
+  drawPriceLine(ctx, total.label, total.value, bandTop + totalHeight / 2 + 2, width, 14, 700, '#fff6f2', '#fff6f2');
   ctx.restore();
 
   roundRectPath(ctx, 0.5, 0.5, width - 1, height - 1, 16);
