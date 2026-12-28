@@ -19,8 +19,8 @@
     <link rel="preconnect" href="https://paracommsdb.fencil.xyz" />
     <link rel="preconnect" href="https://thunderstore.io" />
     <link rel="stylesheet" href="assets/vendor/bootstrap.min.css?v=5" />
-    <link rel="stylesheet" href="styles.css?v=15" />
-    <script src="app.js?v=15" defer></script>
+    <link rel="stylesheet" href="styles.css?v=16" />
+    <script src="app.js?v=16" defer></script>
   </head>
   <body>
     <main class="shell container-fluid px-3 px-sm-4">
@@ -90,9 +90,20 @@
                 </div>
                 <div>
                   <label class="form-label small" for="price-difficulty-count">Difficulties</label>
-                  <input id="price-difficulty-count" class="form-control" type="number" min="1" max="10" step="1" value="3" />
+                  <input id="price-difficulty-count" class="form-control" type="number" min="1" max="10" step="1" value="4" />
                 </div>
               </div>
+              <datalist id="price-difficulty-names">
+                <option value="Expert+"></option>
+                <option value="Expert"></option>
+                <option value="Insane"></option>
+                <option value="Hard+"></option>
+                <option value="Hard"></option>
+                <option value="Medium"></option>
+                <option value="Easy+"></option>
+                <option value="Easy"></option>
+                <option value="Normal"></option>
+              </datalist>
               <div class="price-difficulty-header small">
                 <span>Difficulty</span>
                 <span>Time (hours:minutes)</span>

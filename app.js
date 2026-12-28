@@ -539,6 +539,7 @@ const PRICE_ROW_DEFAULTS = [
   { label: 'Expert', time: '2:00', free: false },
   { label: 'Hard', time: '0:30', free: false },
   { label: 'Medium', time: '0:02', free: false },
+  { label: 'Easy', time: '0:02', free: false },
 ];
 let priceRows = [];
 
@@ -567,6 +568,7 @@ function renderPriceRows(count, previous = []) {
     nameInput.className = 'form-control';
     nameInput.type = 'text';
     nameInput.maxLength = 28;
+    nameInput.setAttribute('list', 'price-difficulty-names');
     nameInput.setAttribute('aria-label', `Difficulty ${index + 1} name`);
     nameInput.value = saved.label ?? (PRICE_ROW_DEFAULTS[index]?.label || DEFAULT_DIFFICULTY_NAMES[index] || `Difficulty ${index + 1}`);
 
@@ -723,8 +725,8 @@ function syncPriceRowCount() {
 function resetPriceBuilder() {
   priceBase.value = '20';
   priceFee.value = '2';
-  priceDifficultyCount.value = '3';
-  priceRows = renderPriceRows(3);
+  priceDifficultyCount.value = '4';
+  priceRows = renderPriceRows(4);
   priceCopyStatus.textContent = '';
   updatePricePreview();
 }
