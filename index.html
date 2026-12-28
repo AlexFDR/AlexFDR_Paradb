@@ -19,8 +19,8 @@
     <link rel="preconnect" href="https://paracommsdb.fencil.xyz" />
     <link rel="preconnect" href="https://thunderstore.io" />
     <link rel="stylesheet" href="assets/vendor/bootstrap.min.css?v=5" />
-    <link rel="stylesheet" href="styles.css?v=18" />
-    <script src="app.js?v=18" defer></script>
+    <link rel="stylesheet" href="styles.css?v=19" />
+    <script src="app.js?v=19" defer></script>
   </head>
   <body>
     <main class="shell container-fluid px-3 px-sm-4">
@@ -80,6 +80,20 @@
                 <button id="price-back" class="nav-main btn btn-sm" type="button">&larr; Back to gallery</button>
               </div>
               <p class="price-panel-hint small">Set your own base, fee, difficulty times, and free difficulties to preview a card like the estimates on the gallery.</p>
+              <div class="price-field-row">
+                <div>
+                  <label class="form-label small" for="price-song">Song name</label>
+                  <input id="price-song" class="form-control" type="text" maxlength="80" placeholder="Song name" />
+                </div>
+                <div>
+                  <label class="form-label small" for="price-band">Band name</label>
+                  <input id="price-band" class="form-control" type="text" maxlength="80" placeholder="Band name" />
+                </div>
+                <div>
+                  <label class="form-label small" for="price-commissioner">Commissioner</label>
+                  <input id="price-commissioner" class="form-control" type="text" maxlength="80" placeholder="Commissioner" />
+                </div>
+              </div>
               <div class="price-field-row">
                 <div>
                   <label class="form-label small" for="price-base">Base price ($)</label>

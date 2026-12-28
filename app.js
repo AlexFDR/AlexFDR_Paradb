@@ -25,6 +25,9 @@ const menuToggle = document.querySelector('#menu-toggle');
 const siteMenu = document.querySelector('#site-menu');
 const pricePage = document.querySelector('#price-page');
 const priceForm = document.querySelector('#price-form');
+const priceSong = document.querySelector('#price-song');
+const priceBand = document.querySelector('#price-band');
+const priceCommissioner = document.querySelector('#price-commissioner');
 const priceBase = document.querySelector('#price-base');
 const priceFee = document.querySelector('#price-fee');
 const priceDifficultyCount = document.querySelector('#price-difficulty-count');
@@ -39,6 +42,7 @@ const priceDownload = document.querySelector('#price-download');
 const DEFAULT_DIFFICULTY_NAMES = ['Expert', 'Hard', 'Medium', 'Easy', 'Expert+', 'Normal', 'Insane', 'Easy+', 'Hard+', 'Extra'];
 const DEFAULT_DIFFICULTY_TIMES = ['2:00', '0:30', '0:02'];
 let currentPriceLines = [];
+let currentPriceTitle = { song: 'Your custom chart', band: '', commissioner: '' };
 let charts = [];
 let mods = [];
 let kits = [];
@@ -651,11 +655,21 @@ function calculateCustomEstimate(config) {
   return { total, lines };
 }
 
+function readPriceTitle() {
+  return {
+    song: priceSong.value.trim() || 'Your custom chart',
+    band: priceBand.value.trim(),
+    commissioner: priceCommissioner.value.trim(),
+  };
+}
+
 function updatePricePreview() {
   try {
     const config = readPriceConfig();
     const result = calculateCustomEstimate(config);
+    const title = readPriceTitle();
     currentPriceLines = result.lines;
+    currentPriceTitle = title;
     priceError.hidden = true;
     pricePreview.replaceChildren();
 
@@ -669,22 +683,30 @@ function updatePricePreview() {
     card.className = 'card h-100 w-100 price-builder-card';
     const body = document.createElement('div');
     body.className = 'card-body';
-    const artist = document.createElement('p');
-    artist.className = 'artist';
-    artist.textContent = 'Custom estimate';
-    const titleRow = document.createElement('div');
-    titleRow.className = 'title-row';
-    const title = document.createElement('h2');
-    title.textContent = 'Your custom chart';
-    const date = document.createElement('span');
-    date.className = 'date';
-    date.textContent = 'Preview';
-    titleRow.append(title, date);
+    const titleBlock = document.createElement('div');
+    titleBlock.className = 'price-card-title';
+    const songLine = document.createElement('p');
+    songLine.className = 'price-card-song';
+    const song = document.createElement('strong');
+    song.textContent = title.song;
+    songLine.append(song);
+    if (title.band) {
+      const band = document.createElement('span');
+      band.textContent = ` by ${title.band}`;
+      songLine.append(band);
+    }
+    titleBlock.append(songLine);
+    if (title.commissioner) {
+      const commissioner = document.createElement('p');
+      commissioner.className = 'price-card-commissioner';
+      commissioner.textContent = title.commissioner;
+      titleBlock.append(commissioner);
+    }
     const meta = document.createElement('div');
     meta.className = 'card-meta';
     const badge = createEstimateBadge({ total: result.total }, result.lines);
     meta.append(badge);
-    body.append(artist, titleRow, meta);
+    body.append(titleBlock, meta);
     card.append(body);
     wrapper.append(heading, card);
 
@@ -743,13 +765,67 @@ function drawPriceLine(ctx, label, value, y, width, baseSize, weight, labelColor
   ctx.fillText(value || '', width - padX, y);
 }
 
-function drawPriceBreakdownCanvas(lines) {
+function fitCanvasText(ctx, text, font, maxWidth) {
+  ctx.font = font;
+  if (ctx.measureText(text).width <= maxWidth) return text;
+  let clipped = text;
+  while (clipped.length > 1 && ctx.measureText(`${clipped}…`).width > maxWidth) clipped = clipped.slice(0, -1);
+  return `${clipped}…`;
+}
+
+function drawPriceTitle(ctx, title, width) {
+  const padX = 22;
+  const maxWidth = width - padX * 2;
+  const bandText = title.band ? ` by ${title.band}` : '';
+  const songFont = (size) => `800 ${size}px Manrope, system-ui, sans-serif`;
+  const bandFont = (size) => `400 ${size}px Manrope, system-ui, sans-serif`;
+  const commissionerFont = '300 11px Manrope, system-ui, sans-serif';
+  let songSize = 20;
+  let bandSize = 13;
+  while (songSize > 13) {
+    ctx.font = songFont(songSize);
+    const songWidth = ctx.measureText(title.song).width;
+    ctx.font = bandFont(bandSize);
+    const bandWidth = ctx.measureText(bandText).width;
+    if (songWidth + bandWidth <= maxWidth) break;
+    songSize -= 1;
+    bandSize = Math.max(10, Math.round(songSize * 0.65));
+  }
+  const songY = 30;
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  if (bandText) {
+    ctx.font = bandFont(bandSize);
+    const bandWidth = ctx.measureText(bandText).width;
+    const displaySong = fitCanvasText(ctx, title.song, songFont(songSize), maxWidth - bandWidth - 4);
+    ctx.font = songFont(songSize);
+    ctx.fillStyle = '#fff6f2';
+    ctx.fillText(displaySong, padX, songY);
+    const songMeasured = ctx.measureText(displaySong).width;
+    const displayBand = fitCanvasText(ctx, bandText, bandFont(bandSize), maxWidth - songMeasured - 4);
+    ctx.font = bandFont(bandSize);
+    ctx.fillStyle = '#d3aaa5';
+    ctx.fillText(displayBand, padX + songMeasured + 4, songY + 2);
+  } else {
+    const displaySong = fitCanvasText(ctx, title.song, songFont(songSize), maxWidth);
+    ctx.font = songFont(songSize);
+    ctx.fillStyle = '#fff6f2';
+    ctx.fillText(displaySong, padX, songY);
+  }
+  if (title.commissioner) {
+    ctx.fillStyle = '#c99e98';
+    ctx.fillText(fitCanvasText(ctx, title.commissioner, commissionerFont, maxWidth), padX, 60);
+  }
+}
+
+function drawPriceBreakdownCanvas(lines, title = currentPriceTitle) {
   const width = 663;
   const scale = 2;
+  const titleHeight = title.commissioner ? 82 : 62;
   const rowHeight = 47;
   const totalHeight = 48;
   const bodyRows = Math.max(0, lines.length - 1);
-  const height = bodyRows * rowHeight + totalHeight;
+  const height = titleHeight + bodyRows * rowHeight + totalHeight;
   const canvas = document.createElement('canvas');
   canvas.width = width * scale;
   canvas.height = height * scale;
@@ -770,10 +846,15 @@ function drawPriceBreakdownCanvas(lines) {
   ctx.fillStyle = band;
   ctx.fillRect(0, bandTop, width, totalHeight);
 
+  drawPriceTitle(ctx, title, width);
+
   ctx.strokeStyle = '#5a151b';
   ctx.lineWidth = 1;
+  const dividerYs = [titleHeight - 0.5];
   for (let index = 0; index < bodyRows; index += 1) {
-    const y = (index + 1) * rowHeight - 0.5;
+    dividerYs.push(titleHeight + (index + 1) * rowHeight - 0.5);
+  }
+  for (const y of dividerYs) {
     ctx.beginPath();
     ctx.moveTo(2, y);
     ctx.lineTo(width - 2, y);
@@ -783,7 +864,7 @@ function drawPriceBreakdownCanvas(lines) {
   ctx.textBaseline = 'middle';
   for (let index = 0; index < bodyRows; index += 1) {
     const item = lines[index];
-    drawPriceLine(ctx, item.label, item.value, index * rowHeight + rowHeight / 2 + 3, width, 13, 500, '#d3aaa5', '#fff1ee');
+    drawPriceLine(ctx, item.label, item.value, titleHeight + index * rowHeight + rowHeight / 2 + 3, width, 13, 500, '#d3aaa5', '#fff1ee');
   }
   const total = lines[lines.length - 1];
   drawPriceLine(ctx, total.label, total.value, bandTop + totalHeight / 2 + 2, width, 14, 700, '#fff6f2', '#fff6f2');
@@ -839,6 +920,9 @@ function syncPriceRowCount() {
 }
 
 function resetPriceBuilder() {
+  priceSong.value = '';
+  priceBand.value = '';
+  priceCommissioner.value = '';
   priceBase.value = '20';
   priceFee.value = '2';
   priceDifficultyCount.value = '4';
@@ -910,6 +994,9 @@ modsTab.addEventListener('click', () => { clearPriceHash(); selectPage('mods'); 
 kitsTab.addEventListener('click', () => { clearPriceHash(); selectPage('kits'); });
 priceBack.addEventListener('click', () => { clearPriceHash(); selectPage('videos'); });
 priceForm.addEventListener('submit', (event) => event.preventDefault());
+priceSong.addEventListener('input', updatePricePreview);
+priceBand.addEventListener('input', updatePricePreview);
+priceCommissioner.addEventListener('input', updatePricePreview);
 priceBase.addEventListener('input', updatePricePreview);
 priceFee.addEventListener('input', updatePricePreview);
 priceDifficultyCount.addEventListener('change', syncPriceRowCount);
